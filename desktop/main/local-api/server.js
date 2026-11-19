@@ -194,11 +194,21 @@ async function iniciar({ userDataDir, serverUrl, frontendDir, nombreEquipo, botS
   // ── Actualizaciones de la app (solo con sesión iniciada) ──
   const versionInstalada = require('electron').app?.getVersion?.() || '';
   app.get('/api/app/actualizacion', sesion.requerirSesion, (_req, res) => {
-    res.json(appHooks.actualizador ? appHooks.actualizador.estado() : { versionActual: versionInstalada, disponible: null, descargada: null, descargando: false, progreso: 0, soloEnInstalada: true });
+    if (appHooks.actualizador) return res.json(appHooks.actualizador.estado());
+    // Versión de la Microsoft Store: dice si la Store ya tiene una versión más nueva (ver store-actualizacion.js).
+    if (appHooks.actualizadorStore) return res.json(appHooks.actualizadorStore.estado());
+    res.json({ versionActual: versionInstalada, disponible: null, descargada: null, descargando: false, progreso: 0, soloEnInstalada: true });
   });
   app.post('/api/app/buscar-actualizacion', sesion.requerirSesion, async (_req, res) => {
+    if (appHooks.actualizadorStore) return res.json(await appHooks.actualizadorStore.buscarManual());
     if (!appHooks.actualizador) return res.json({ resultado: 'no-disponible', versionActual: versionInstalada });
     res.json(await appHooks.actualizador.buscarManual());
+  });
+  // Versión de la Store: abre la Microsoft Store en la página de Akira (ahí se toca "Actualizar").
+  app.post('/api/app/abrir-tienda', sesion.requerirSesion, async (_req, res) => {
+    if (!appHooks.actualizadorStore) return res.status(409).json({ ok: false, error: 'Esta instalación no es la de la Microsoft Store.' });
+    try { await require('electron').shell.openExternal(require('../store-actualizacion').URL_TIENDA()); res.json({ ok: true }); }
+    catch { res.status(500).json({ ok: false, error: 'No se pudo abrir la Microsoft Store. Abrila a mano y buscá Akira Cloud.' }); }
   });
   app.post('/api/app/actualizar', sesion.requerirSesion, (_req, res) => {
     const ok = !!appHooks.actualizador?.instalarAhora();

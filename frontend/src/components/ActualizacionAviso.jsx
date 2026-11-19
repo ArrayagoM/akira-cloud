@@ -28,6 +28,24 @@ export default function ActualizacionAviso() {
 
   if (!e || e.soloEnInstalada) return null;
 
+  // Versión de la Microsoft Store: la Store tiene una versión más nueva publicada → se avisa y se ofrece abrir la Store.
+  if (e.deStore && e.disponible) {
+    if (oculto === 'store-' + e.disponible) return null;
+    const abrirTienda = async () => { try { await api.post('/app/abrir-tienda'); } catch (err) { toast.error(err.response?.data?.error || 'No se pudo abrir la Microsoft Store'); } };
+    return (
+      <div className="mb-4 rounded-xl border p-3.5 flex flex-wrap items-center gap-3" style={{ borderColor: 'rgba(0,232,123,0.35)', background: 'rgba(0,232,123,0.07)' }}>
+        <Sparkles size={18} className="text-[var(--accent)] shrink-0" />
+        <div className="min-w-0 flex-1" style={{ minWidth: 220 }}>
+          <p className="text-sm font-semibold text-white">Hay una versión nueva de Akira en Microsoft Store ({e.disponible})</p>
+          <p className="text-xs text-gray-400">Abrí la Store y tocá “Actualizar”. Akira se cierra y se vuelve a abrir sola; el bot se reconecta solo. Tu versión actual es la {e.versionActual}.</p>
+        </div>
+        <button className="btn-primary text-sm flex items-center gap-1.5" onClick={abrirTienda}><Download size={14} /> Abrir Microsoft Store</button>
+        <button className="text-gray-500 hover:text-white" aria-label="Más tarde" title="Más tarde"
+          onClick={() => { try { sessionStorage.setItem('akira_update_oculto', 'store-' + e.disponible); } catch { /* sin storage */ } setOculto('store-' + e.disponible); }}><X size={16} /></button>
+      </div>
+    );
+  }
+
   const reiniciar = async () => {
     if (!window.confirm('Akira se va a cerrar y volver a abrir en unos segundos. El bot se reconecta solo. ¿Reiniciar ahora?')) return;
     setReiniciando(true);
@@ -85,9 +103,10 @@ export function VersionApp() {
     setBuscando(true);
     try {
       const r = (await api.post('/app/buscar-actualizacion', {}, { timeout: 40000 })).data;
-      if (r.resultado === 'al-dia') toast.success('Estás al día: tenés la última versión');
+      if (r.resultado === 'al-dia') toast.success(e.deStore ? 'Estás al día: tenés la última versión que hay en Microsoft Store' : 'Estás al día: tenés la última versión');
       else if (r.resultado === 'descargando') toast('Hay una versión nueva: la estamos descargando…', { icon: '⬇️' });
       else if (r.resultado === 'lista') toast.success('La versión nueva ya está lista: usá "Reiniciar y actualizar"');
+      else if (r.resultado === 'tienda') toast(`Hay una versión nueva en Microsoft Store (${r.disponible}): abrí la Store y tocá Actualizar`, { icon: '⬇️', duration: 7000 });
       else if (r.resultado === 'no-disponible') toast('Las actualizaciones automáticas funcionan solo en la app instalada');
       else toast.error('No se pudo buscar actualizaciones. Revisá tu conexión.');
       cargar();

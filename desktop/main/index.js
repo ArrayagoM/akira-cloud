@@ -327,6 +327,17 @@ if (!bloqueo) {
         actualizador.iniciar();
         appHooks.actualizador = actualizador;
       } catch (e) { log('[updater] no disponible', e); }
+    } else if (app.isPackaged && process.windowsStore) {
+      // Versión de la Microsoft Store: las actualizaciones las hace la Store, pero la app tiene que avisar cuándo hay una versión nueva
+      // publicada allá (antes no decía nada). Ver store-actualizacion.js.
+      try {
+        appHooks.actualizadorStore = require('./store-actualizacion').crearVigilante({
+          versionActual: app.getVersion(),
+          alCambiar: (est) => localApi?.emitirATodos('app:actualizacion', est),
+          log,
+        });
+        appHooks.actualizadorStore.iniciar();
+      } catch (e) { log('[store-actualizacion] no disponible', e); }
     }
 
     // Estado del bot que se informa al servidor (en el latido de 15 min y en el resumen en vivo)
