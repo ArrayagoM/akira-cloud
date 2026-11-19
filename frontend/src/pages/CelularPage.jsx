@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { Bot, Activity, BarChart3, Settings, RefreshCw, Bell, LogOut, Share, Plus, Smartphone, Loader2, Eye, EyeOff, Camera } from 'lucide-react';
 import ElegirResumen from '../components/ElegirResumen';
+import HoyNegocio from '../components/celular/HoyNegocio';
 import CargarProducto from '../components/celular/CargarProducto';
 import DialogoConfirmar from '../components/celular/DialogoConfirmar';
 import useSondeo from '../components/celular/useSondeo';
@@ -209,8 +210,9 @@ function PestañaResumen({ estado, recargar }) {
   const conResumen = pcs.filter((p) => lineasResumen(p.resumen).length > 0);
   return (
     <div>
-      <h2 className="text-xl font-bold">Resumen del negocio</h2>
-      <p className="text-sm mb-3" style={{ color: 'var(--text2, #9aa8b8)' }}>Solo números: nunca se ven ni se envían nombres, chats ni documentos de tus clientes.</p>
+      <h2 className="text-xl font-bold">Hoy</h2>
+      <p className="text-sm mb-4" style={{ color: 'var(--text2, #9aa8b8)' }}>Cómo viene tu negocio. Solo para mirar: desde acá no se cambia nada.</p>
+      <HoyNegocio />
       <ElegirResumen alCambiar={recargar} />
       {conResumen.length === 0 && <div className="card"><p className="font-bold">Todavía no hay datos para mostrar</p><p className="text-sm mt-1.5" style={{ color: 'var(--text2, #9aa8b8)' }}>Activá “Ver tu negocio desde el celular” en Akira (PC) → Inicio. Es opcional y lo podés apagar cuando quieras.</p></div>}
       {conResumen.map((pc) => {
@@ -350,7 +352,7 @@ export default function CelularPage() {
   if (loading) return <Marco><div className="flex justify-center pt-24"><Loader2 className="animate-spin" style={{ color: '#00e87b' }} /></div></Marco>;
   if (!user) return <Ingreso />;
 
-  const TABS = [{ id: 'estado', texto: 'Estado', Icono: Activity }, { id: 'resumen', texto: 'Resumen', Icono: BarChart3 }, { id: 'productos', texto: 'Productos', Icono: Camera }, { id: 'ajustes', texto: 'Ajustes', Icono: Settings }];
+  const TABS = [{ id: 'estado', texto: 'Estado', Icono: Activity }, { id: 'resumen', texto: 'Hoy', Icono: BarChart3 }, { id: 'productos', texto: 'Productos', Icono: Camera }, { id: 'ajustes', texto: 'Ajustes', Icono: Settings }];
   return (
     <Marco>
       <header className="sticky top-0 z-10 flex items-center justify-between px-5 py-3" style={{ background: 'rgba(7,11,16,0.92)', backdropFilter: 'blur(8px)', borderBottom: '1px solid var(--border, #1e2a3a)', paddingTop: 'max(12px, env(safe-area-inset-top))' }}>
