@@ -12,7 +12,8 @@
 //   LEEME-SECRETOS.txt         las 4 contraseñas/valores para cargar en GitHub (Settings → Secrets and variables → Actions)
 // y muestra en pantalla solo la huella pública del certificado (SHA-256), que no es secreta.
 //
-// La única dependencia es node-forge (se instala sola en una carpeta temporal, no se agrega al proyecto).
+// Usa OpenSSL si está disponible (viene con Git para Windows): clave de curva elíptica P-256, mucho más corta que RSA, así el secreto
+// ANDROID_KEYSTORE_B64 mide la mitad. Si no hay OpenSSL usa node-forge (clave RSA 2048, se instala sola en una carpeta temporal).
 'use strict';
 
 const fs = require('fs');
@@ -32,10 +33,36 @@ function cargarForge() {
   return require(path.join(tmp, 'node_modules', 'node-forge'));
 }
 
-const contrasena = () => crypto.randomBytes(18).toString('base64url'); // 24 caracteres sin símbolos raros
+const contrasena = () => crypto.randomBytes(12).toString('base64url'); // 16 caracteres sin símbolos raros (96 bits al azar)
+
+// ── Con OpenSSL: curva elíptica P-256 (certificado y clave chicos). Devuelve null si no hay OpenSSL o algo falla. ──
+function buscarOpenSSL() {
+  const candidatos = ['openssl', 'C:\\Program Files\\Git\\mingw64\\bin\\openssl.exe', 'C:\\Program Files\\Git\\usr\\bin\\openssl.exe', '/mingw64/bin/openssl'];
+  for (const c of candidatos) { try { execFileSync(c, ['version'], { stdio: 'ignore' }); return c; } catch { /* probar el siguiente */ } }
+  return null;
+}
+function crearConOpenSSL({ alias = ALIAS, anios = VALIDEZ_ANIOS } = {}) {
+  const ossl = buscarOpenSSL(); if (!ossl) return null;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'akira-ossl-'));
+  try {
+    const clave = contrasena();
+    const env = { ...process.env, CLAVE_AKIRA: clave };
+    const pem = path.join(tmp, 'k.pem'); const crt = path.join(tmp, 'c.pem'); const p12 = path.join(tmp, 'k.p12');
+    const correr = (args) => execFileSync(ossl, args, { stdio: ['ignore', 'pipe', 'pipe'], env });
+    correr(['ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', pem]);
+    correr(['req', '-new', '-x509', '-key', pem, '-sha256', '-days', String(anios * 365), '-subj', '/CN=Akira Cloud/O=TinTech SAS/C=AR', '-out', crt]);
+    // 3DES + SHA1: el formato PKCS12 que leen todas las versiones de Java (apksigner, Gradle).
+    correr(['pkcs12', '-export', '-inkey', pem, '-in', crt, '-name', alias, '-out', p12, '-passout', 'env:CLAVE_AKIRA', '-keypbe', 'PBE-SHA1-3DES', '-certpbe', 'PBE-SHA1-3DES', '-macalg', 'sha1']);
+    const salidaHuella = correr(['x509', '-in', crt, '-noout', '-fingerprint', '-sha256']).toString().trim();
+    const huella = (salidaHuella.split('=')[1] || '').trim();
+    if (!/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(huella)) return null;
+    return { p12: fs.readFileSync(p12), claveAlmacen: clave, claveAlias: clave, alias, huellaSha256: huella, tipo: 'EC P-256 (OpenSSL)' };
+  } catch { return null; } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
 
 // Devuelve { p12: Buffer, claveAlmacen, claveAlias, alias, huellaSha256 } sin escribir nada en disco (así se puede probar).
-function crear(forge = cargarForge(), { alias = ALIAS, anios = VALIDEZ_ANIOS } = {}) {
+function crear(forge = null, { alias = ALIAS, anios = VALIDEZ_ANIOS } = {}) {
+  if (!forge) { const k = crearConOpenSSL({ alias, anios }); if (k) return k; forge = cargarForge(); }
   const claveAlmacen = contrasena(); const claveAlias = claveAlmacen; // mismo valor: con PKCS12 es lo más compatible
   const par = forge.pki.rsa.generateKeyPair({ bits: 2048, e: 0x10001 });
   const cert = forge.pki.createCertificate();
@@ -49,7 +76,7 @@ function crear(forge = cargarForge(), { alias = ALIAS, anios = VALIDEZ_ANIOS } =
   const asn1 = forge.pkcs12.toPkcs12Asn1(par.privateKey, [cert], claveAlmacen, { friendlyName: alias, algorithm: '3des' });
   const p12 = Buffer.from(forge.asn1.toDer(asn1).getBytes(), 'binary');
   const der = Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes(), 'binary');
-  return { p12, claveAlmacen, claveAlias, alias, huellaSha256: crypto.createHash('sha256').update(der).digest('hex').toUpperCase().match(/../g).join(':') };
+  return { p12, claveAlmacen, claveAlias, alias, huellaSha256: crypto.createHash('sha256').update(der).digest('hex').toUpperCase().match(/../g).join(':'), tipo: 'RSA 2048 (node-forge)' };
 }
 
 function principal() {
@@ -83,8 +110,8 @@ function principal() {
     'GUARDÁ esta carpeta entera (el archivo .p12 y este texto) en un lugar seguro. Si se pierden, no se puede actualizar la app instalada: habría que reinstalarla.',
   ].join('\n');
   fs.writeFileSync(path.join(destino, 'LEEME-SECRETOS.txt'), secretos, { mode: 0o600 });
-  console.log(`\nListo. Carpeta creada: ${destino}\n  - akira-release.p12\n  - LEEME-SECRETOS.txt (los 4 valores para cargar en GitHub)\nHuella pública del certificado (SHA-256): ${k.huellaSha256}\nGuardá esa carpeta en un lugar seguro y NO la subas a GitHub.`);
+  console.log(`\nListo. Carpeta creada: ${destino}\nTipo de clave: ${k.tipo}\n  - akira-release.p12\n  - LEEME-SECRETOS.txt (los 4 valores para cargar en GitHub)\nHuella pública del certificado (SHA-256): ${k.huellaSha256}\nGuardá esa carpeta en un lugar seguro y NO la subas a GitHub.`);
 }
 
 if (require.main === module) principal();
-module.exports = { crear, ALIAS };
+module.exports = { crear, crearConOpenSSL, ALIAS };

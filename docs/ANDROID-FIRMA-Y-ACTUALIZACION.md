@@ -15,7 +15,7 @@ La app de Android (`mobile/`) se baja de `akiracloud.lat/descargar` como un arch
    node scripts/generar-clave-android.js "C:\Users\TU-USUARIO\Desktop\Akira-clave-android"
    ```
 
-   No necesita Java ni Android Studio. Crea la carpeta con `akira-release.p12` (la clave) y `LEEME-SECRETOS.txt` (los valores para GitHub), y muestra la huella pública del certificado.
+   No necesita Java ni Android Studio. Usa OpenSSL (viene con Git para Windows) y crea una clave de curva elíptica corta, así el secreto largo mide la mitad (si no hay OpenSSL usa una clave RSA más larga). Crea la carpeta con `akira-release.p12` (la clave) y `LEEME-SECRETOS.txt` (los valores para GitHub), y muestra la huella pública del certificado.
 2. **Guardá esa carpeta entera en un lugar seguro** (pendrive, gestor de contraseñas). **No la subas a GitHub ni la mandes por mail.** Si se pierde, no se puede actualizar la app instalada: habría que reinstalarla una vez más. El script se niega a pisar una clave existente.
 3. En GitHub: repositorio `ArrayagoM/akira-cloud` → Settings → Secrets and variables → Actions → New repository secret. Creá estos cuatro, con los valores de `LEEME-SECRETOS.txt`:
    - `ANDROID_KEY_ALIAS`
