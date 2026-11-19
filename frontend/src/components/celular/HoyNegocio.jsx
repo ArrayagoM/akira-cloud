@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../../services/api';
 import { hace } from '../../lib/estadoMovil';
-import { cajaDeHoy, turnosDeHoy, pesos } from '../../lib/negocioHoy';
+import { cajaDeHoy, turnosDeHoy, pesos, lineaServicio } from '../../lib/negocioHoy';
 
 const CADA_MS = 30 * 1000; // casi en vivo mientras la pantalla se ve
 const TONO = { ok: '#34d399', aviso: '#fbbf24', neutro: 'var(--text2, #9aa8b8)' };
@@ -69,13 +69,28 @@ export default function HoyNegocio() {
             </div>
             {t.cantidad === 0 && <p className="text-sm mt-2" style={{ color: 'var(--text2, #9aa8b8)' }}>No hay turnos para hoy.</p>}
             {t.turnos.map((x, i) => (
-              <div key={x.id || i} className="flex items-center gap-3 py-2.5" style={{ borderTop: i === 0 ? 'none' : '1px solid var(--border, #1e2a3a)', opacity: x.terminado ? 0.5 : 1 }}>
-                <span className="text-base font-extrabold w-12 shrink-0" style={{ color: x.proximo || x.enCurso ? '#00e87b' : 'inherit' }}>{x.hora}</span>
+              <div key={x.id || i} className="flex items-start gap-3 py-3" style={{ borderTop: i === 0 ? 'none' : '1px solid var(--border, #1e2a3a)', opacity: x.terminado ? 0.55 : 1 }}>
+                <span className="w-14 shrink-0">
+                  <span className="block text-base font-extrabold" style={{ color: x.proximo || x.enCurso ? '#00e87b' : 'inherit' }}>{x.hora}</span>
+                  {x.duracion ? <span className="block text-[11px]" style={{ color: 'var(--text2, #9aa8b8)' }}>{x.duracion}</span> : null}
+                </span>
                 <span className="flex-1 min-w-0">
                   <span className="block font-semibold truncate">{x.cliente || x.titulo || 'Turno'}</span>
-                  {(x.titulo && x.titulo !== x.cliente) || (x.puesto && x.puesto !== 'General') ? <span className="block text-xs truncate" style={{ color: 'var(--text2, #9aa8b8)' }}>{[x.titulo !== x.cliente ? x.titulo : '', x.puesto !== 'General' ? x.puesto : ''].filter(Boolean).join(' · ')}</span> : null}
+                  {lineaServicio(x, x.cliente) ? <span className="block text-xs" style={{ color: 'var(--text2, #9aa8b8)' }}>{lineaServicio(x, x.cliente)}</span> : null}
+                  {x.detalle ? <span className="block text-xs mt-0.5" style={{ color: 'var(--text2, #9aa8b8)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{x.detalle}</span> : null}
+                  {x.origenTexto || x.telefono ? (
+                    <span className="block text-[11px] mt-1" style={{ color: 'var(--muted, #6b7280)' }}>
+                      {x.origenTexto}{x.origenTexto && x.telefono ? ' · ' : ''}
+                      {x.telefono ? <a href={`tel:${String(x.telefono).replace(/[^\d+]/g, '')}`} style={{ color: '#7dd3fc' }}>Llamar</a> : null}
+                    </span>
+                  ) : null}
                 </span>
-                <span className="text-xs font-bold shrink-0 text-right" style={{ color: TONO[x.estadoTexto.tono] }}>{x.enCurso ? <span style={{ color: '#00e87b' }}>En curso<br /></span> : x.proximo ? <span style={{ color: '#00e87b' }}>Próximo<br /></span> : null}{x.estadoTexto.texto}</span>
+                <span className="shrink-0 text-right">
+                  {x.monto > 0 ? <span className="block font-extrabold">{pesos(x.monto)}</span> : null}
+                  <span className="block text-xs font-bold" style={{ color: TONO[x.estadoTexto.tono] }}>{x.estadoTexto.texto}</span>
+                  {x.metodo ? <span className="block text-[11px]" style={{ color: 'var(--text2, #9aa8b8)' }}>{x.metodo}</span> : null}
+                  {x.enCurso ? <span className="block text-[11px] font-bold" style={{ color: '#00e87b' }}>En curso</span> : x.proximo ? <span className="block text-[11px] font-bold" style={{ color: '#00e87b' }}>Próximo</span> : null}
+                </span>
               </div>
             ))}
             {t.manana > 0 && <p className="text-xs mt-2 pt-2" style={{ color: 'var(--text2, #9aa8b8)', borderTop: '1px solid var(--border, #1e2a3a)' }}>Mañana: {t.manana} turno{t.manana === 1 ? '' : 's'}</p>}

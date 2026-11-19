@@ -69,6 +69,9 @@ const CATALOGO = { productos: [{ nombre: 'Shampoo', precio: 3500, categoria: 'In
 
   // ── validación ──
   const a = DN.sanearDatos('agenda', AGENDA);
+  const aNuevo = DN.sanearDatos('agenda', { turnos: [{ inicio: '2026-11-19T13:00:00.000Z', cliente: 'Ana', duracionMin: 90, profesional: 'Carlos', origen: 'manual' }, { inicio: '2026-11-19T14:00:00.000Z', cliente: 'Luis', duracionMin: 99999, profesional: 'P'.repeat(500), origen: 'otra-cosa' }, { inicio: '2026-11-19T15:00:00.000Z', cliente: 'Eva', duracionMin: 'x' }] });
+  assert(aNuevo.turnos[0].duracionMin === 90 && aNuevo.turnos[0].profesional === 'Carlos' && aNuevo.turnos[0].origen === 'manual', 'agenda: llegan la duración, el profesional y el origen del turno');
+  assert(aNuevo.turnos[1].duracionMin === 1440 && aNuevo.turnos[1].profesional.length === 60 && aNuevo.turnos[1].origen === 'bot' && aNuevo.turnos[2].duracionMin === 0, 'agenda: la duración se acota a 24 h, el profesional a 60 letras y un origen desconocido pasa a "bot"; sin duración válida queda en 0');
   assert(a.turnos.length === 2 && a.turnos[0].cliente === 'María Pérez' && a.turnos[0].cobrado === true && a.turnos[0].monto === 12000, 'agenda: queda el turno válido con sus datos y se descarta el de fecha inválida');
   assert(!('secreto' in a.turnos[0]), 'agenda: cualquier campo que no esté en la lista se descarta');
   assert(a.turnos[1].estado === 'pendiente' && a.turnos[1].monto === 0, 'agenda: un estado inventado pasa a pendiente y un monto que no es número a 0');

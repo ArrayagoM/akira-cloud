@@ -20,11 +20,32 @@ export function cajaDeHoy(caja, ahoraISO) {
   return { ingresos, gastos, resultado: Math.round((ingresos - gastos) * 100) / 100, movimientos: deHoy.length, mes: { ingresos: Number(r.ingresos) || 0, gastos: Number(r.gastos) || 0 } };
 }
 
-// Estado que se muestra de cada turno: cobrado, pendiente de pago o confirmado.
+// Estado que se muestra de cada turno: cobrado, pendiente (de pago, si tiene monto) o confirmado.
 export function estadoTurno(t) {
   if (t.cobrado) return { texto: 'Cobrado', tono: 'ok' };
-  if (t.estado === 'pendiente') return { texto: 'Pendiente', tono: 'aviso' };
+  if (t.estado === 'pendiente') return { texto: Number(t.monto) > 0 ? 'Pendiente de pago' : 'Pendiente', tono: 'aviso' };
   return { texto: 'Confirmado', tono: 'neutro' };
+}
+
+// "45 min", "1 h", "1 h 30". Vacío si no se sabe.
+export function duracionTexto(min) {
+  const m = Math.round(Number(min));
+  if (!Number.isFinite(m) || m <= 0) return '';
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60); const r = m % 60;
+  return r ? `${h} h ${r}` : `${h} h`;
+}
+
+const METODOS = { mercadopago: 'Mercado Pago', efectivo: 'Efectivo', transferencia: 'Transferencia', tarjeta: 'Tarjeta', debito: 'Débito', credito: 'Crédito', qr: 'QR', otro: '' };
+// Cómo se pagó (solo si ya se cobró). Vacío si no se sabe.
+export const metodoTexto = (m) => (Object.prototype.hasOwnProperty.call(METODOS, m) ? METODOS[m] : '');
+
+// De dónde salió el turno.
+export const origenTexto = (o) => (o === 'manual' ? 'Cargado a mano' : o === 'bot' ? 'Reservó por WhatsApp' : '');
+
+// Segunda línea de cada turno: el servicio, el puesto (si no es el general) y con quién.
+export function lineaServicio(t, cliente) {
+  return [t.titulo && t.titulo !== cliente ? t.titulo : '', t.puesto && t.puesto !== 'General' ? t.puesto : '', t.profesional ? `con ${t.profesional}` : ''].filter(Boolean).join(' · ');
 }
 
 // Turnos de hoy en orden, cada uno con la hora, si ya terminó, si está en curso y cuál es el próximo (el primero que todavía no empezó).
@@ -39,7 +60,7 @@ export function turnosDeHoy(agenda, ahoraISO) {
   const inicio = (t) => new Date(t.inicio).getTime();
   const idxProximo = lista.findIndex((t) => inicio(t) > ahora);
   return {
-    turnos: lista.map((t, i) => ({ ...t, hora: horaAR(t.inicio), terminado: fin(t) < ahora, enCurso: inicio(t) <= ahora && fin(t) >= ahora, proximo: i === idxProximo, estadoTexto: estadoTurno(t) })),
+    turnos: lista.map((t, i) => ({ ...t, hora: horaAR(t.inicio), duracion: duracionTexto(t.duracionMin), metodo: t.cobrado ? metodoTexto(t.metodo) : '', origenTexto: origenTexto(t.origen), terminado: fin(t) < ahora, enCurso: inicio(t) <= ahora && fin(t) >= ahora, proximo: i === idxProximo, estadoTexto: estadoTurno(t) })),
     cantidad: lista.length,
     cobrados: lista.filter((t) => t.cobrado).length,
     manana: validos.filter((t) => diaAR(t.inicio) === manana).length,

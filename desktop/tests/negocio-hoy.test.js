@@ -46,6 +46,14 @@ const leer = (...p) => fs.readFileSync(path.join(__dirname, '..', '..', ...p), '
   assert(t.turnos.filter((x) => x.proximo).map((x) => x.cliente).join() === 'Ana', 'el próximo es el primero que todavía no empezó (Ana, 13:30), no el que está en curso');
   assert(t.cantidad === 4 && t.cobrados === 1 && t.manana === 2, '4 turnos hoy, 1 cobrado y 2 mañana');
   assert(t.turnos[0].estadoTexto.texto === 'Cobrado' && t.turnos[2].estadoTexto.texto === 'Pendiente' && t.turnos[3].estadoTexto.texto === 'Confirmado', 'el estado de cada turno: cobrado, pendiente o confirmado');
+  assert(N.estadoTurno({ estado: 'pendiente', monto: 8000 }).texto === 'Pendiente de pago' && N.estadoTurno({ estado: 'pendiente', monto: 0 }).texto === 'Pendiente', 'un turno pendiente con monto se muestra como "Pendiente de pago"');
+  assert(N.duracionTexto(45) === '45 min' && N.duracionTexto(60) === '1 h' && N.duracionTexto(90) === '1 h 30' && N.duracionTexto(0) === '' && N.duracionTexto('x') === '' && N.duracionTexto(undefined) === '', 'la duración: 45 min, 1 h, 1 h 30, y vacío si no se sabe');
+  assert(N.metodoTexto('mercadopago') === 'Mercado Pago' && N.metodoTexto('efectivo') === 'Efectivo' && N.metodoTexto('otro') === '' && N.metodoTexto('inventado') === '' && N.metodoTexto('constructor') === '' && N.metodoTexto(undefined) === '', 'cómo se pagó: nombre legible; lo desconocido (incluso "constructor") queda vacío');
+  assert(N.origenTexto('bot') === 'Reservó por WhatsApp' && N.origenTexto('manual') === 'Cargado a mano' && N.origenTexto('x') === '', 'de dónde salió el turno');
+  assert(N.lineaServicio({ titulo: 'Pulido', puesto: 'Box 2', profesional: 'Carlos' }, 'Juan') === 'Pulido · Box 2 · con Carlos' && N.lineaServicio({ titulo: 'Juan', puesto: 'General' }, 'Juan') === '' && N.lineaServicio({ titulo: 'Corte', puesto: 'General' }, 'Ana') === 'Corte', 'la segunda línea: servicio, puesto (si no es el general) y con quién; no repite el nombre del cliente');
+  const rico = N.turnosDeHoy({ turnos: [{ inicio: '2026-11-19T13:00:00.000Z', fin: '2026-11-19T14:30:00.000Z', duracionMin: 90, cliente: 'María', cobrado: true, metodo: 'mercadopago', origen: 'bot', monto: 12000, estado: 'confirmado' }, { inicio: '2026-11-19T18:00:00.000Z', cliente: 'Luis', metodo: 'efectivo', origen: 'manual', estado: 'confirmado' }] }, AHORA).turnos;
+  assert(rico[0].duracion === '1 h 30' && rico[0].metodo === 'Mercado Pago' && rico[0].origenTexto === 'Reservó por WhatsApp', 'cada turno trae su duración, cómo se pagó y de dónde salió');
+  assert(rico[1].metodo === '' && rico[1].origenTexto === 'Cargado a mano', 'el método de pago solo se muestra si el turno ya se cobró');
   const sinTurnos = N.turnosDeHoy({ turnos: [] }, AHORA);
   assert(sinTurnos.cantidad === 0 && sinTurnos.turnos.length === 0 && sinTurnos.manana === 0, 'sin turnos hoy: lista vacía (la pantalla dice "No hay turnos para hoy")');
   assert(N.turnosDeHoy(null, AHORA) === null && N.turnosDeHoy({}, AHORA) === null, 'sin agenda todavía → null');
@@ -63,6 +71,7 @@ const leer = (...p) => fs.readFileSync(path.join(__dirname, '..', '..', ...p), '
   assert(/Mirá la caja y los turnos de hoy/.test(comp) && /Ver los datos de mi negocio en el celular/.test(comp), 'si la función no está activada en la PC, lo explica en una línea');
   assert(/setInterval/.test(comp) && /document\.visibilityState/.test(comp) && /30 \* 1000/.test(comp), 'se actualiza cada 30 segundos solo mientras la pantalla se ve');
   assert(!/api\.(put|post|delete|patch)/.test(comp) && !/onClick/.test(comp), 'es solo para mirar: no tiene ninguna acción que cambie algo');
+  assert(/x\.detalle/.test(comp) && /pesos\(x\.monto\)/.test(comp) && /x\.duracion/.test(comp) && /lineaServicio/.test(comp) && /tel:/.test(comp), 'cada turno muestra descripción, precio, duración, servicio y un enlace para llamar');
   const cel = leer('frontend', 'src', 'pages', 'CelularPage.jsx');
   assert(/texto: 'Hoy'/.test(cel) && /<HoyNegocio \/>/.test(cel), 'la pestaña "Hoy" de la app del celular muestra la vista nueva, antes de los números');
   console.log('✅ negocio-hoy: OK');

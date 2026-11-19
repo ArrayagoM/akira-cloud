@@ -33,8 +33,8 @@ require('../main/db/store').abrir(path.join(dir, 'akira.db'));
   // ── datos de prueba ──
   const U = 'u1'; const ahora = new Date(2026, 10, 19, 12, 0); // 19/11/2026 12:00
   const T = (dia, hora, extra) => ({ userId: U, calendarId: 'primary', fechaInicio: new Date(2026, 10, dia, hora), fechaFin: new Date(2026, 10, dia, hora + 1), resumen: 'Lavado', estado: 'confirmado', clienteNombre: 'Cliente', clienteTelefono: '2241000000', ...extra });
-  await Turno.create(T(19, 10, { clienteNombre: 'María Pérez', clienteTelefono: '2241497226', descripcion: 'WhatsApp: +542241497226 | Email: maria@x.com', pago: { monto: 12000, metodo: 'mercadopago' } }));
-  await Turno.create(T(19, 15, { clienteNombre: 'Juan Gómez', descripcion: 'Camioneta blanca', calendarId: 'Box 2', precioInformativo: 8000 }));
+  await Turno.create(T(19, 10, { clienteNombre: 'María Pérez', clienteTelefono: '2241497226', resumen: 'Lavado — Camioneta — María Pérez', descripcion: 'WhatsApp: +542241497226 | Ítem: Camioneta blanca | Email: maria@x.com', pago: { monto: 12000, metodo: 'mercadopago' } }));
+  await Turno.create(T(19, 15, { clienteNombre: 'Juan Gómez', resumen: 'Pulido y encerado', descripcion: 'Traer llaves | del baúl', calendarId: 'Box 2', precioInformativo: 8000, origen: 'manual', profesionalId: 'p1', profesionalNombre: 'Carlos' }));
   await Turno.create(T(20, 9, { estado: 'cancelado', clienteNombre: 'Cancelado' }));
   await Turno.create({ ...T(1, 9, { clienteNombre: 'Lejano' }), fechaInicio: new Date(2026, 11, 20, 9), fechaFin: new Date(2026, 11, 20, 10) });
   await Turno.create({ ...T(1, 9, { clienteNombre: 'Muy viejo' }) });
@@ -58,8 +58,10 @@ require('../main/db/store').abrir(path.join(dir, 'akira.db'));
   assert(nombres.join() === 'María Pérez,Juan Gómez', 'agenda: solo turnos de hoy y próximos 14 días, sin cancelados, sin muy viejos ni lejanos, ordenados por hora');
   const [maria, juan] = d.agenda.turnos;
   assert(maria.cobrado === true && maria.monto === 12000 && maria.metodo === 'mercadopago' && maria.puesto === 'General', 'agenda: turno cobrado con su monto y método; el puesto del bot se llama "General"');
-  assert(maria.detalle === '' && !JSON.stringify(maria).includes('maria@x.com'), 'agenda: en los turnos del bot no se manda la descripción (repite teléfono y email)');
-  assert(juan.detalle === 'Camioneta blanca' && juan.puesto === 'Box 2' && juan.cobrado === false && juan.monto === 8000, 'agenda: turno manual con su detalle, su puesto y el precio informativo (sin cobrar)');
+  assert(maria.detalle === 'Ítem: Camioneta blanca' && !JSON.stringify(maria).includes('maria@x.com') && !/WhatsApp|\+54/.test(maria.detalle), 'agenda: en los turnos del bot se manda lo útil de la descripción (el ítem) y se saca el teléfono y el email');
+  assert(maria.titulo === 'Lavado — Camioneta' && maria.origen === 'bot' && maria.duracionMin === 60 && maria.profesional === '', 'agenda: el título del bot no repite el nombre del cliente; origen "bot"; duración de 60 minutos');
+  assert(juan.detalle === 'Traer llaves | del baúl' && juan.titulo === 'Pulido y encerado' && juan.origen === 'manual' && juan.profesional === 'Carlos', 'agenda: turno manual con su detalle tal cual lo escribió el usuario, su título, el origen "manual" y el profesional');
+  assert(juan.puesto === 'Box 2' && juan.cobrado === false && juan.monto === 8000, 'agenda: con su puesto y el precio informativo (sin cobrar)');
   assert(d.agenda.desde === '2026-11-18' && d.agenda.hasta === '2026-12-03', 'agenda: indica el rango que cubre');
 
   // ── caja ──

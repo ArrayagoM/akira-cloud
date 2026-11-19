@@ -29,7 +29,9 @@ function agenda(d) {
     turnos.push({
       id: texto(x.id, 40), inicio, fin: fechaISO(x.fin),
       cliente: texto(x.cliente, 80), telefono: texto(x.telefono, 30), titulo: texto(x.titulo, 120), detalle: texto(x.detalle, 300),
-      puesto: texto(x.puesto, 40), estado: ESTADOS_TURNO.includes(x.estado) ? x.estado : 'pendiente',
+      puesto: texto(x.puesto, 40), profesional: texto(x.profesional, 60), origen: x.origen === 'manual' ? 'manual' : 'bot',
+      duracionMin: Math.max(0, Math.min(1440, parseInt(x.duracionMin, 10) || 0)),
+      estado: ESTADOS_TURNO.includes(x.estado) ? x.estado : 'pendiente',
       monto: monto(x.monto), cobrado: x.cobrado === true, metodo: texto(x.metodo, 30),
     });
   }

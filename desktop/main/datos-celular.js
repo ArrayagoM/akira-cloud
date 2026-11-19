@@ -52,6 +52,16 @@ function guardar(dir, { activo: nuevoActivo, tipos: nuevosTipos } = {}) {
 
 const iso = (f) => { const t = new Date(f); return Number.isFinite(t.getTime()) ? t.toISOString() : null; };
 
+// Los turnos que arma el bot guardan el título como "Servicio — Ítem — Nombre del cliente": el nombre ya viaja aparte, se saca del título.
+const sinNombre = (titulo, cliente) => {
+  const t = String(titulo || '').trim(); const c = String(cliente || '').trim();
+  if (!c) return t;
+  const fin = new RegExp('\\s*[\\u2014\\u2013-]\\s*' + c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$', 'i');
+  return t.replace(fin, '').trim() || t;
+};
+// Y la descripción que arma el bot mezcla datos útiles (ítem, check-in, unidad) con el teléfono y el email, que ya viajan aparte o no hacen falta.
+const detalleDelBot = (desc) => String(desc || '').split('|').map((s) => s.trim()).filter((s) => s && !/^(whatsapp|email|e-mail|correo|tel)\b/i.test(s)).join(' · ');
+
 async function calcularAgenda(userId, { ahora, general }) {
   const Turno = require('./bot-engine/models/Turno');
   const desde = new Date(ahora); desde.setHours(0, 0, 0, 0); desde.setDate(desde.getDate() - DIAS_ATRAS);
@@ -61,11 +71,13 @@ async function calcularAgenda(userId, { ahora, general }) {
     .filter((t) => t.estado !== 'cancelado' && new Date(t.fechaInicio) >= desde && new Date(t.fechaInicio) < hasta)
     .sort((a, b) => new Date(a.fechaInicio) - new Date(b.fechaInicio))
     .map((t) => {
-      const manual = !String(t.descripcion || '').startsWith('WhatsApp:'); // en los turnos del bot la descripción repite teléfono y email: no se manda
+      const manual = t.origen === 'manual';
+      const min = Math.round((new Date(t.fechaFin) - new Date(t.fechaInicio)) / 60000);
       return {
         id: String(t._id), inicio: iso(t.fechaInicio), fin: iso(t.fechaFin),
         cliente: t.clienteNombre || '', telefono: t.clienteTelefono || '',
-        titulo: t.resumen || '', detalle: manual ? (t.descripcion || '') : '',
+        titulo: manual ? (t.resumen || '') : sinNombre(t.resumen, t.clienteNombre), detalle: manual ? (t.descripcion || '') : detalleDelBot(t.descripcion),
+        profesional: t.profesionalNombre || '', origen: manual ? 'manual' : 'bot', duracionMin: Number.isFinite(min) && min > 0 && min <= 1440 ? min : 0,
         puesto: TM.nombrePuesto(t.calendarId, general), estado: t.estado,
         monto: Number(t.pago?.monto) > 0 ? Number(t.pago.monto) : Number(t.precioInformativo) > 0 ? Number(t.precioInformativo) : 0,
         cobrado: t.estado === 'confirmado' && Number(t.pago?.monto) > 0, metodo: t.pago?.metodo || '',
