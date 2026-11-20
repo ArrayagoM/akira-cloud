@@ -12,16 +12,16 @@ import Resumen from './src/pantallas/Resumen';
 import Ajustes from './src/pantallas/Ajustes';
 
 const PESTANAS = [
+  { id: 'resumen', etiqueta: 'Hoy', icono: '📊' }, // lo primero que se ve: cómo va el negocio ("Tu negocio hoy")
   { id: 'estado', etiqueta: 'Estado', icono: '🟢' },
   { id: 'negocio', etiqueta: 'Negocio', icono: '🗂️' },
-  { id: 'resumen', etiqueta: 'Resumen', icono: '📊' },
   { id: 'ajustes', etiqueta: 'Ajustes', icono: '⚙️' },
 ];
 const CADA_MS = 10 * 1000; // casi en vivo: la PC manda los cambios apenas ocurren
 
 export default function App() {
   const [sesion, setSesion] = useState(undefined); // undefined = cargando, null = sin sesión
-  const [tab, setTab] = useState('estado');
+  const [tab, setTab] = useState('resumen');
   const [estado, setEstado] = useState(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
@@ -49,7 +49,7 @@ export default function App() {
   // También en la pantalla de ingreso: quien no puede entrar con una versión vieja tiene que enterarse de que hay una nueva.
   if (!sesion) return (<SafeAreaProvider><StatusBar style="light" /><SafeAreaView style={s.raiz}><AvisoActualizacion /><Login alIngresar={() => restaurarSesion().then(setSesion)} /></SafeAreaView></SafeAreaProvider>);
 
-  const salir = async () => { await cerrarSesion(); setSesion(null); setEstado(null); setTab('estado'); };
+  const salir = async () => { await cerrarSesion(); setSesion(null); setEstado(null); setTab('resumen'); };
   return (
     <SafeAreaProvider>
     <SafeAreaView style={s.raiz}>
@@ -58,7 +58,7 @@ export default function App() {
       <View style={{ flex: 1 }}>
         {tab === 'estado' && <Estado estado={estado} cargando={cargando} error={error} recargar={recargar} usuario={sesion} />}
         {tab === 'negocio' && <Negocio />}
-        {tab === 'resumen' && <Resumen estado={estado} cargando={cargando} recargar={recargar} />}
+        {tab === 'resumen' && <Resumen estado={estado} cargando={cargando} error={error} recargar={recargar} />}
         {tab === 'ajustes' && <Ajustes usuario={sesion} alCerrarSesion={salir} />}
       </View>
       <View style={s.barra} accessibilityRole="tablist">

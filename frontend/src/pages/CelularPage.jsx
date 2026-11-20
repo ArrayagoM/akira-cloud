@@ -206,15 +206,16 @@ function PestañaEstado({ estado, cargando, error, recargar, usuario, alOrden })
   );
 }
 
-function PestañaResumen({ estado, recargar }) {
+function PestañaResumen({ estado, recargar, cargando, error }) {
   const pcs = estado?.pcs || [];
   const conResumen = pcs.filter((p) => lineasResumen(p.resumen).length > 0);
   return (
     <div>
       <h2 className="text-xl font-bold">Hoy</h2>
       <p className="text-sm mb-4" style={{ color: 'var(--text2, #9aa8b8)' }}>Cómo viene tu negocio. Solo para mirar: desde acá no se cambia nada.</p>
-      <HoyNegocio />
-      {conResumen.length === 0 && <><ElegirResumen alCambiar={recargar} /><div className="card"><p className="font-bold">Todavía no hay datos para mostrar</p><p className="text-sm mt-1.5" style={{ color: 'var(--text2, #9aa8b8)' }}>Activá “Ver tu negocio desde el celular” en Akira (PC) → Inicio. Es opcional y lo podés apagar cuando quieras.</p></div></>}
+      {!!error && <div className="card mb-4" style={{ borderColor: 'rgba(244,63,94,0.4)' }}><p style={{ color: '#f43f5e' }} role="alert">{error}</p></div>}
+      {!estado && !error && cargando && <div className="flex justify-center mt-10 mb-6"><Loader2 className="animate-spin" style={{ color: '#00e87b' }} /></div>}
+      {estado && conResumen.length === 0 && <><ElegirResumen alCambiar={recargar} /><div className="card"><p className="font-bold">Todavía no hay datos para mostrar</p><p className="text-sm mt-1.5" style={{ color: 'var(--text2, #9aa8b8)' }}>Activá “Ver tu negocio desde el celular” en Akira (PC) → Inicio. Es opcional y lo podés apagar cuando quieras.</p></div></>}
       {conResumen.map((pc, i) => {
         const ahora = new Date(estado?.ahora || Date.now());
         const rs = pc.resumen;
@@ -260,6 +261,8 @@ function PestañaResumen({ estado, recargar }) {
         </div>
         );
       })}
+      {/* Caja y turnos de hoy: van después de "Tu negocio hoy", que es lo primero que se ve. */}
+      <HoyNegocio />
     </div>
   );
 }
@@ -338,7 +341,7 @@ const limpiarLocal = () => { try { localStorage.removeItem(CLAVE_ULTIMO_ESTADO);
 
 export default function CelularPage() {
   const { user, loading, logout } = useAuth();
-  const [pestaña, setPestaña] = useState('estado');
+  const [pestaña, setPestaña] = useState('resumen'); // lo primero que se ve es cómo va el negocio ("Tu negocio hoy")
   const [estado, setEstado] = useState(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
@@ -383,7 +386,7 @@ export default function CelularPage() {
   if (loading) return <Marco><div className="flex justify-center pt-24"><Loader2 className="animate-spin" style={{ color: '#00e87b' }} /></div></Marco>;
   if (!user) return <Ingreso />;
 
-  const TABS = [{ id: 'estado', texto: 'Estado', Icono: Activity }, { id: 'resumen', texto: 'Hoy', Icono: BarChart3 }, { id: 'productos', texto: 'Productos', Icono: Camera }, { id: 'ajustes', texto: 'Ajustes', Icono: Settings }];
+  const TABS = [{ id: 'resumen', texto: 'Hoy', Icono: BarChart3 }, { id: 'estado', texto: 'Estado', Icono: Activity },{ id: 'productos', texto: 'Productos', Icono: Camera }, { id: 'ajustes', texto: 'Ajustes', Icono: Settings }];
   return (
     <Marco>
       <header className="sticky top-0 z-10 flex items-center justify-between px-5 py-3" style={{ background: 'rgba(7,11,16,0.92)', backdropFilter: 'blur(8px)', borderBottom: '1px solid var(--border, #1e2a3a)', paddingTop: 'max(12px, env(safe-area-inset-top))' }}>
@@ -392,7 +395,7 @@ export default function CelularPage() {
       </header>
       <main className="max-w-lg mx-auto px-5 pt-5 pb-28">
         {pestaña === 'estado' && <PestañaEstado estado={estado} cargando={cargando} error={error} recargar={refrescar} usuario={user} alOrden={alOrden} />}
-        {pestaña === 'resumen' && <PestañaResumen estado={estado} recargar={refrescar} />}
+        {pestaña === 'resumen' && <PestañaResumen estado={estado} recargar={refrescar} cargando={cargando} error={error} />}
         {pestaña === 'productos' && <CargarProducto estado={estado} />}
         {pestaña === 'ajustes' && <PestañaAjustes usuario={user} alSalir={salir} />}
       </main>
