@@ -59,6 +59,29 @@ function mpRequest(path, method='GET', body=null){
   });
 }
 
+
+// ── Constancia de lo que pasa con cada aviso de Mercado Pago ──────────────
+// Queda en la colección de logs (se ve en el panel de admin, "bot_payment", mensajes que empiezan con "Aviso de Mercado Pago") y NO
+// puede romper el cobro: si no se puede anotar, se sigue igual. Nunca se guarda el token ni datos de tarjeta, solo ids y resultado.
+async function anotarAviso(idPago, resultado, nivel = 'info', extra = {}) {
+  try {
+    const { userId, detalle, ...resto } = extra || {};
+    await Log.registrar({ userId, tipo: 'bot_payment', nivel, mensaje: `Aviso de Mercado Pago · pago ${idPago} · ${resultado}`.slice(0, 400), detalle: { pagoId: String(idPago), ...resto, ...(detalle ? { detalle: String(detalle).slice(0, 300) } : {}) } });
+  } catch { /* la constancia nunca corta el cobro */ }
+}
+
+// Un pago ya cobrado que Mercado Pago informa como devuelto o con contracargo: se marca en el panel de ingresos y se deja un aviso al
+// administrador. El plan NO se quita automáticamente (puede ser una devolución acordada con el cliente): lo decide el dueño.
+async function marcarPagoDevuelto(pago) {
+  try {
+    if (!Pago || typeof Pago.findOneAndUpdate !== 'function') return false;
+    const previo = await Pago.findOneAndUpdate({ mpPagoId: String(pago.id), estado: { $ne: 'reembolsado' } }, { $set: { estado: 'reembolsado' } }, { new: false });
+    if (!previo) return false; // no era un pago registrado de Akira, o ya estaba marcado
+    await Log.registrar({ userId: previo.userId, tipo: 'bot_payment', nivel: 'warn', mensaje: `Pago ${pago.id} ${pago.status === 'charged_back' ? 'con CONTRACARGO' : 'DEVUELTO'} en Mercado Pago (${previo.plan}, $${previo.monto}): revisá si corresponde quitar el plan` });
+    return true;
+  } catch (e) { logger.warn(`[SUB] No se pudo marcar el pago ${pago && pago.id} como devuelto: ${e.message}`); return false; }
+}
+
 // ─────────────────────────────────────────────────────────────
 //  GET /api/subscriptions/planes
 // ─────────────────────────────────────────────────────────────
@@ -145,6 +168,13 @@ async function activarPlanYProcesarReferido({ userId, planKey, periodo, planInfo
     logger.warn(`[SUB] Pago ${pago && pago.id} NO activa el plan ${planKey} (${userId}): ${monto.detalle}`);
     await Log.registrar({ userId, tipo: 'bot_payment', nivel: 'warn', mensaje: `Pago ${pago && pago.id} aprobado pero no activó el plan ${planKey}: ${monto.detalle}` }).catch(() => {});
     return { activado: false, motivo: 'monto', detalle: monto.detalle };
+  }
+  // 1b) Controles extra: modo de prueba, devolución, plan que no coincide con lo que se armó en el checkout.
+  const rev = cobro.revisarPago({ pago, planKey, periodo });
+  if (!rev.ok) {
+    logger.warn(`[SUB] Pago ${pago && pago.id} NO activa el plan ${planKey} (${userId}): ${rev.detalle}`);
+    await Log.registrar({ userId, tipo: 'bot_payment', nivel: 'warn', mensaje: `Pago ${pago && pago.id} aprobado pero no activó el plan ${planKey}: ${rev.detalle}` }).catch(() => {});
+    return { activado: false, motivo: rev.motivo, detalle: rev.detalle };
   }
 
   // 2) Un pago activa el plan UNA sola vez: antes, repetir el mismo payment_id (el /return, /verificar-pago o el webhook) renovaba
@@ -420,6 +450,7 @@ router.post('/verificar-pago', requireAuth, async(req,res)=>{
 
     const r = await activarPlanYProcesarReferido({ userId, planKey, periodo, planInfo, descuentoAplicado, pago });
     if (!r.activado && r.motivo === 'monto') return res.status(409).json({ ok: false, msg: 'El pago no alcanza para ese plan. Escribinos y lo revisamos.' });
+    if (!r.activado && ['modo-prueba', 'reembolsado', 'plan-no-coincide'].includes(r.motivo)) return res.status(409).json({ ok: false, msg: 'Este pago no se puede usar para activar el plan. Escribinos y lo revisamos.' });
     if (!r.activado) { // ya estaba procesado: el plan ya quedó activo la primera vez
       const u = await User.findById(userId).select('plan planExpira').lean();
       return res.json({ ok: true, plan: u && u.plan, expira: u && u.planExpira, msg: `Plan ${planInfo.nombre} ya estaba activado` });
@@ -463,40 +494,58 @@ router.post('/webhook', async(req,res)=>{
   const payload=req.body||{};
   const dataId=req.query?.['data.id']||payload.data?.id||'';
 
-  // Firma: sin secreto o sin cabecera pasa con aviso (el manifiesto nunca se probó en producción: no se rechazan cobros reales);
-  // una firma presente y mala se rechaza. MP_WEBHOOK_FIRMA_ESTRICTA=1 exige firma válida.
+  // Firma del aviso. Lo que vale NO es la firma sino el pago: abajo se vuelve a pedir a Mercado Pago con nuestro token y solo cuenta lo que
+  // MP contesta (aprobado, monto, referencia), así que un aviso falso no puede activar un plan que no se pagó.
+  // Por eso, por defecto, una firma que no coincide (por ejemplo porque el secreto de Mercado Pago se regeneró y el de Vercel quedó viejo)
+  // NO descarta un cobro real: se deja constancia y se procesa igual. Con MP_WEBHOOK_FIRMA_ESTRICTA=1 un aviso sin firma válida se rechaza.
+  const estricta=process.env.MP_WEBHOOK_FIRMA_ESTRICTA==='1';
   const firma=seg.verificarFirmaMp({
     secreto:process.env.MP_PLATFORM_WEBHOOK_SECRET, xSignature:req.headers['x-signature'], xRequestId:req.headers['x-request-id'],
-    dataId:String(dataId), estricta:process.env.MP_WEBHOOK_FIRMA_ESTRICTA==='1',
+    dataId:String(dataId), estricta,
   });
-  if(!firma.ok){ logger.warn(`[SUB Webhook] Aviso rechazado: ${firma.motivo}`); return res.sendStatus(401); }
-  if(firma.advertencia && !avisoFirmaDado){ avisoFirmaDado=true; logger.warn(`[SUB Webhook] Aviso sin verificar a fondo (${firma.motivo}). Configurá MP_PLATFORM_WEBHOOK_SECRET y MP_WEBHOOK_FIRMA_ESTRICTA=1 cuando se compruebe con un aviso real.`); }
+  let firmaMala=false;
+  if(!firma.ok){
+    logger.warn(`[SUB Webhook] Aviso con firma no válida (${firma.motivo})`);
+    if(estricta) return res.sendStatus(401);
+    firmaMala=true;
+  } else if(firma.advertencia && !avisoFirmaDado){ avisoFirmaDado=true; logger.warn(`[SUB Webhook] Aviso sin verificar a fondo (${firma.motivo}). Configurá MP_PLATFORM_WEBHOOK_SECRET y MP_WEBHOOK_FIRMA_ESTRICTA=1 cuando se compruebe con un aviso real.`); }
 
   logger.info(`[SUB Webhook] type:${payload.type} | data:${JSON.stringify(payload.data)}`);
   if(payload.type!=='payment'||!payload.data?.id) return res.sendStatus(200);
   if(!seg.idPagoValido(payload.data.id)){ logger.warn('[SUB Webhook] id de pago no válido: se ignora'); return res.sendStatus(200); }
+  const idAviso=String(payload.data.id);
+
+  // Queda constancia en la base de que Mercado Pago llamó (los registros de Vercel duran horas): sirve para saber si los avisos llegan.
+  await anotarAviso(idAviso,'recibido','info',{ firma: firmaMala?'no coincide':firma.motivo });
 
   // Se procesa ANTES de responder: si algo falla (MP no contesta, la base se corta) se responde 500 y Mercado Pago reintenta.
   // Antes se respondía 200 primero y el trabajo quedaba a medias sin que nadie se enterara (en Vercel la función puede congelarse al responder).
   // Lo que no tiene arreglo reintentando (no aprobado, plan desconocido, monto corto, ya procesado) se responde 200.
   try{
-    const pago=await mpRequest(`/v1/payments/${payload.data.id}`);
+    const pago=await mpRequest(`/v1/payments/${idAviso}`);
     logger.info(`[SUB Webhook] Pago ${pago.id} | status:${pago.status} | ref:${pago.external_reference} | monto:$${pago.transaction_amount}`);
 
-    if(pago.status!=='approved') return res.sendStatus(200);
+    if(pago.status!=='approved'){
+      // Devolución o contracargo de un pago ya cobrado: se marca en el panel de ingresos y se avisa (el plan NO se quita solo: lo decide el dueño).
+      if(pago.status==='refunded'||pago.status==='charged_back') await marcarPagoDevuelto(pago);
+      await anotarAviso(idAviso,`sin activar (estado ${pago.status})`,'info',{ firma: firmaMala?'no coincide':firma.motivo });
+      return res.sendStatus(200);
+    }
 
     const { userId, planKey, periodo, descuentoAplicado } = parsearExternalReference(pago.external_reference);
-    if(!seg.userIdValido(userId)||!planKey) return res.sendStatus(200);
+    if(!seg.userIdValido(userId)||!planKey){ await anotarAviso(idAviso,'sin activar (la referencia del pago no es de Akira)','warn',{ referencia:String(pago.external_reference||'').slice(0,80) }); return res.sendStatus(200); }
 
     const fullPlanId=`${planKey}_${periodo}`;
     const planInfo=PLANES[fullPlanId]||PLANES[`${planKey}_mensual`];
-    if(!planInfo){ logger.warn('[SUB Webhook] Plan no encontrado:',fullPlanId); return res.sendStatus(200); }
+    if(!planInfo){ logger.warn('[SUB Webhook] Plan no encontrado:',fullPlanId); await anotarAviso(idAviso,`sin activar (plan desconocido ${fullPlanId.slice(0,40)})`,'warn',{ userId }); return res.sendStatus(200); }
 
     const r=await activarPlanYProcesarReferido({ userId, planKey, periodo, planInfo, descuentoAplicado, pago });
     if(r.activado) logger.info(`[SUB] ✅ Plan ${fullPlanId} activado para ${userId}`);
+    else await anotarAviso(idAviso,`sin activar (${r.motivo})`,r.motivo==='ya_procesado'?'info':'warn',{ userId, detalle:r.detalle });
     res.sendStatus(200);
   }catch(err){
     logger.error('[SUB Webhook] Error (se responde 500 para que Mercado Pago reintente):',err.message);
+    await anotarAviso(idAviso,`error (se pidió reintento): ${String(err.message).slice(0,120)}`,'error',{ http:err.status||null });
     res.sendStatus(500);
   }
 });
@@ -506,5 +555,7 @@ router.calcularPrecioConDescuento = calcularPrecioConDescuento;
 router.parsearExternalReference   = parsearExternalReference;
 router.activarPlanYProcesarReferido = activarPlanYProcesarReferido;
 router.PLANES = PLANES;
+router.mpRequest = mpRequest;                 // el panel de admin lo usa para el diagnóstico y la reconciliación
+router.marcarPagoDevuelto = marcarPagoDevuelto;
 
 module.exports = router;

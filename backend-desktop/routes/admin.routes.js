@@ -40,6 +40,108 @@ router.get('/ingresos', async (req, res) => {
   } catch (e) { logger.error('[Admin] ingresos: ' + e.message); res.status(500).json({ error: 'No se pudieron calcular los ingresos' }); }
 });
 
+// ─────────────────────────────────────────────────────────────
+//  Cobro de suscripciones: diagnóstico y reconciliación con Mercado Pago (solo admin)
+// ─────────────────────────────────────────────────────────────
+// ¿Está todo bien armado para cobrar? Nunca devuelve el token ni el secreto: solo si existen y qué contesta Mercado Pago con ese token.
+router.get('/pagos/diagnostico', async (_req, res) => {
+  try {
+    const sub = require('./subscription.routes');
+    const Pago = require('../models/Pago');
+    const token = process.env.MP_PLATFORM_ACCESS_TOKEN || '';
+    const hostDe = (u) => { try { return new URL(String(u || '').trim()).host; } catch { return null; } };
+    const backendUrl = String(process.env.BACKEND_URL || '').trim().replace(/\/+$/, '');
+    const out = {
+      configuracion: {
+        tokenMercadoPago: !!token,
+        tokenDePrueba: /^TEST-/i.test(token),
+        secretoWebhook: !!process.env.MP_PLATFORM_WEBHOOK_SECRET,
+        firmaEstricta: process.env.MP_WEBHOOK_FIRMA_ESTRICTA === '1',
+        backendUrl: { host: hostDe(backendUrl), https: backendUrl.startsWith('https://') && !/localhost|127\.0\.0\.1/.test(backendUrl) },
+        frontendUrl: { host: hostDe(process.env.FRONTEND_URL) },
+      },
+      urlDeAvisos: backendUrl ? `${backendUrl}/api/subscriptions/webhook` : null,
+      mercadoPago: { consultado: false },
+    };
+    if (token) {
+      try {
+        const yo = await sub.mpRequest('/users/me');
+        out.mercadoPago = { consultado: true, conectado: true, cuentaId: yo.id || null, apodo: yo.nickname || null, pais: yo.site_id || null, cuentaDePrueba: /^TEST/i.test(String(yo.nickname || '')) };
+      } catch (e) {
+        out.mercadoPago = { consultado: true, conectado: false, http: e.status || null, motivo: String((e.mpResponse && (e.mpResponse.message || e.mpResponse.error)) || e.message || 'sin respuesta').slice(0, 160) };
+      }
+    }
+    const [avisos, pagos] = await Promise.all([
+      Log.find({ tipo: 'bot_payment', mensaje: /^Aviso de Mercado Pago/ }).sort({ createdAt: -1 }).limit(15).select('createdAt nivel mensaje').lean(),
+      Pago.countDocuments({}),
+    ]);
+    out.ultimosAvisos = (avisos || []).map((a) => ({ cuando: a.createdAt, nivel: a.nivel, mensaje: a.mensaje }));
+    out.pagosRegistrados = pagos || 0;
+    out.problemas = [];
+    if (!token) out.problemas.push('Falta MP_PLATFORM_ACCESS_TOKEN: no se puede crear ningún pago.');
+    if (out.configuracion.tokenDePrueba || out.mercadoPago.cuentaDePrueba) out.problemas.push('Las credenciales de Mercado Pago son de PRUEBA, no de producción.');
+    if (token && out.mercadoPago.conectado === false) out.problemas.push(`Mercado Pago no aceptó el token (${out.mercadoPago.http || 'sin respuesta'}): ${out.mercadoPago.motivo}`);
+    if (!out.configuracion.backendUrl.https) out.problemas.push('BACKEND_URL no es una dirección pública https: Mercado Pago no podría avisar los pagos.');
+    if (backendUrl && /onrender\.com/i.test(backendUrl)) out.problemas.push('BACKEND_URL apunta a Render, no a este servidor.');
+    res.json(out);
+  } catch (err) {
+    responderError(res, 'Admin GET /pagos/diagnostico', err);
+  }
+});
+
+// Busca en Mercado Pago los pagos APROBADOS de suscripción de los últimos días y compara con lo registrado: los que Mercado Pago cobró y Akira no
+// registró (aviso perdido, servidor caído, webhook mal apuntado) salen como "faltante". Por defecto solo MIRA; con { aplicar: true } activa el plan
+// de los faltantes con la misma regla de siempre (monto, un pago activa una sola vez, referidos).
+router.post('/pagos/reconciliar', async (req, res) => {
+  try {
+    const sub = require('./subscription.routes');
+    const seg = require('../lib/mp-seguridad');
+    const Pago = require('../models/Pago');
+    const dias = Math.min(90, Math.max(1, parseInt(req.body && req.body.dias, 10) || 30));
+    const aplicar = !!req.body && req.body.aplicar === true;
+
+    const pagosMp = [];
+    for (let desde = 0; desde < 300; desde += 100) {
+      const r = await sub.mpRequest(`/v1/payments/search?sort=date_created&criteria=desc&range=date_created&begin_date=NOW-${dias}DAYS&end_date=NOW&status=approved&limit=100&offset=${desde}`);
+      const lote = Array.isArray(r && r.results) ? r.results : [];
+      pagosMp.push(...lote);
+      if (lote.length < 100) break;
+    }
+
+    // Solo los pagos que son de una suscripción de Akira (userId|plan|periodo|descuento): los demás cobros de la cuenta no se tocan.
+    const nuestros = [];
+    for (const p of pagosMp) {
+      const ref = sub.parsearExternalReference(p.external_reference);
+      if (!seg.userIdValido(ref.userId) || !sub.PLANES[`${ref.planKey}_${ref.periodo}`] || !seg.idPagoValido(p.id)) continue;
+      nuestros.push({ p, ref });
+    }
+    const registrados = new Set((await Pago.find({ mpPagoId: { $in: nuestros.map((n) => String(n.p.id)) } }).select('mpPagoId').lean()).map((x) => String(x.mpPagoId)));
+
+    const lista = [];
+    for (const { p, ref } of nuestros) {
+      const item = {
+        pagoId: String(p.id), fecha: p.date_approved || p.date_created || null, email: (p.payer && p.payer.email) || null,
+        plan: ref.planKey, periodo: ref.periodo, monto: Number(p.transaction_amount) || 0,
+        estado: registrados.has(String(p.id)) ? 'registrado' : 'faltante',
+      };
+      if (item.estado === 'faltante' && aplicar) {
+        try {
+          const planInfo = sub.PLANES[`${ref.planKey}_${ref.periodo}`];
+          const r = await sub.activarPlanYProcesarReferido({ userId: ref.userId, planKey: ref.planKey, periodo: ref.periodo, planInfo, descuentoAplicado: ref.descuentoAplicado, pago: p });
+          item.resultado = r.activado ? 'activado' : r.motivo;
+          if (!r.activado && r.detalle) item.detalle = String(r.detalle).slice(0, 200);
+        } catch (e) { item.resultado = 'error'; item.detalle = String(e.message).slice(0, 200); }
+      }
+      lista.push(item);
+    }
+    const faltantes = lista.filter((x) => x.estado === 'faltante');
+    if (aplicar) await Log.registrar({ userId: req.user && req.user._id, tipo: 'admin_action', mensaje: `Reconciliación de pagos (${dias} días): ${faltantes.length} faltantes, ${faltantes.filter((x) => x.resultado === 'activado').length} activados` });
+    res.json({ dias, aplicar, revisadosEnMercadoPago: pagosMp.length, deSuscripcion: lista.length, registrados: lista.length - faltantes.length, faltantes: faltantes.length, pagos: lista.slice(0, 100) });
+  } catch (err) {
+    responderError(res, 'Admin POST /pagos/reconciliar', err, { mensaje: 'No se pudo consultar Mercado Pago. Probá de nuevo en un momento.' });
+  }
+});
+
 // Tope de filas que se leen para el resumen de descargas (las más nuevas primero). Con ~400 días de historia (los registros se borran solos)
 // y la cantidad de descargas actual queda muy lejos; si algún día se pasa, el "histórico" y la "primera descarga" del panel serían de las últimas 50.000.
 const TOPE_DESCARGAS = 50000;

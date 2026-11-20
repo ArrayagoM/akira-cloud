@@ -49,6 +49,21 @@ function verificarMonto({ pago, planInfo, descuentoAplicado = 0 }) {
   return { ok: true, detalle: `Pagó $${cobrado} (mínimo $${esperado}).`, cobrado, esperado };
 }
 
+// Controles EXTRA sobre un pago ya aprobado, antes de activar el plan (el monto se mira aparte, en verificarMonto):
+//  · modo de prueba: un pago hecho con credenciales de prueba (live_mode false) nunca activa un plan de verdad,
+//  · devolución: un pago con reembolso (total o parcial) no activa nada,
+//  · plan que no coincide: el plan que dice la referencia tiene que ser el mismo que Akira anotó en la preferencia (metadata.plan_id).
+// Cada dato se mira solo si Mercado Pago lo informa: un pago de un link viejo, sin esos campos, sigue funcionando como siempre.
+function revisarPago({ pago, planKey, periodo }) {
+  if (!pago) return { ok: false, motivo: 'sin-datos', detalle: 'Faltan datos del pago.' };
+  if (pago.live_mode === false) return { ok: false, motivo: 'modo-prueba', detalle: 'El pago se hizo en modo de prueba (credenciales de prueba), no es un cobro real.' };
+  const devuelto = Number(pago.transaction_amount_refunded);
+  if (Number.isFinite(devuelto) && devuelto > 0) return { ok: false, motivo: 'reembolsado', detalle: `El pago tiene una devolución de $${devuelto}.` };
+  const planPedido = pago.metadata && typeof pago.metadata.plan_id === 'string' ? pago.metadata.plan_id : '';
+  if (planPedido && planPedido !== `${planKey}_${periodo}`) return { ok: false, motivo: 'plan-no-coincide', detalle: `El pago se armó para "${planPedido.slice(0, 40)}" y la referencia dice "${String(planKey).slice(0, 20)}_${String(periodo).slice(0, 10)}".` };
+  return { ok: true };
+}
+
 // Hasta cuándo queda activo. Si renueva el MISMO plan antes de que venza, se suma al tiempo que le quedaba; si el plan ya venció o
 // cambia de plan, empieza a contar desde hoy.
 function nuevaExpiracion({ ahora = new Date(), planExpiraActual = null, planActual = '', planKey, meses }) {
@@ -65,4 +80,4 @@ function aFechaMercadoPago(fecha) {
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}T${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}.${p(d.getUTCMilliseconds(), 3)}-03:00`;
 }
 
-module.exports = { FIN_MARGEN_PRECIOS_ANTERIORES, DESCUENTO_ANUAL, PRECIOS_MENSUALES, PRECIOS_ANTERIORES, DESCUENTO_REFERIDO_MAX, precioAnual, armarPlanes, verificarMonto, nuevaExpiracion, aFechaMercadoPago };
+module.exports = { revisarPago, FIN_MARGEN_PRECIOS_ANTERIORES, DESCUENTO_ANUAL, PRECIOS_MENSUALES, PRECIOS_ANTERIORES, DESCUENTO_REFERIDO_MAX, precioAnual, armarPlanes, verificarMonto, nuevaExpiracion, aFechaMercadoPago };

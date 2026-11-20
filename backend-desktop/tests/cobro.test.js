@@ -34,6 +34,14 @@ function assert(c, m) { if (!c) throw new Error('FAIL: ' + m); console.log('  �
   assert(!C.verificarMonto({ pago: { transaction_amount: 35000, date_created: '2026-11-01T12:00:00-03:00' }, planInfo: pro }).ok, 'pasado ese margen, el precio viejo ya no sirve');
   assert(!C.verificarMonto({ pago: { transaction_amount: 35000, date_created: '2026-10-14T20:00:00-03:00', metadata: { precio_esperado: 49000 } }, planInfo: pro }).ok, 'si la preferencia nueva dice $49.000, pagar $35.000 no alcanza aunque el pago sea reciente');
 
+  // ── controles extra sobre un pago aprobado (CAM-025) ──
+  const rev = (x, k = 'pro', p = 'mensual') => C.revisarPago({ pago: x, planKey: k, periodo: p });
+  assert(rev({ status: 'approved' }).ok && rev({ live_mode: true, transaction_amount_refunded: 0, metadata: { plan_id: 'pro_mensual' } }).ok, 'un pago normal (o de un link viejo sin esos datos) pasa los controles');
+  assert(!rev({ live_mode: false }).ok && rev({ live_mode: false }).motivo === 'modo-prueba', 'pago hecho con credenciales de PRUEBA (live_mode false): no activa un plan');
+  assert(!rev({ transaction_amount_refunded: 49000 }).ok && rev({ transaction_amount_refunded: 100 }).motivo === 'reembolsado', 'pago con devolución (total o parcial): no activa');
+  assert(!rev({ metadata: { plan_id: 'basico_mensual' } }).ok && rev({ metadata: { plan_id: 'pro_anual' } }).motivo === 'plan-no-coincide' && rev({ metadata: { plan_id: 'pro_anual' } }, 'pro', 'anual').ok, 'el plan de la referencia tiene que ser el mismo que se armó en el checkout');
+  assert(!rev(null).ok && rev({ metadata: { plan_id: 123 } }).ok && rev({ metadata: null }).ok, 'sin datos: no activa; datos con formato raro se ignoran y no rompen');
+
   // ── hasta cuándo queda activo ──
   const hoy = new Date('2026-10-14T12:00:00Z'); const en = (d) => new Date(d).toISOString().slice(0, 10);
   assert(en(C.nuevaExpiracion({ ahora: hoy, planKey: 'pro', meses: 1 })) === '2026-11-14', 'sin plan previo: un mes desde hoy');

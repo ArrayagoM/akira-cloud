@@ -13,8 +13,10 @@ assert(!idPagoValido(['1']) && !idPagoValido({ a: 1 }) && !idPagoValido(null) &&
 assert(userIdValido('507f1f77bcf86cd799439011') && !userIdValido('no-existe') && !userIdValido('507f1f77bcf86cd79943901') && !userIdValido(null) && !userIdValido({ $ne: 1 }), 'userId: solo 24 caracteres hexadecimales');
 
 // ── rutas que el helper puede pedir a Mercado Pago ──
-assert(rutaMpPermitida('/v1/payments/123456') && rutaMpPermitida('/checkout/preferences'), 'permitidas: consultar un pago y crear la preferencia (lo único que usa Akira)');
-assert(!rutaMpPermitida('/v1/payments/../../users/me') && !rutaMpPermitida('/v1/payments/123?x=1') && !rutaMpPermitida('/users/me') && !rutaMpPermitida('/v1/payments/search') && !rutaMpPermitida(undefined), 'cualquier otra ruta, con "..", parámetros o sin texto: rechazada');
+assert(rutaMpPermitida('/v1/payments/123456') && rutaMpPermitida('/checkout/preferences'), 'permitidas: consultar un pago y crear la preferencia');
+assert(rutaMpPermitida('/users/me') && rutaMpPermitida('/v1/payments/search?sort=date_created&criteria=desc&range=date_created&begin_date=NOW-30DAYS&end_date=NOW&status=approved&limit=100&offset=0'), 'permitidas para el panel de admin: ver la cuenta conectada y buscar pagos aprobados de los últimos días');
+assert(!rutaMpPermitida('/v1/payments/../../users/me') && !rutaMpPermitida('/v1/payments/123?x=1') && !rutaMpPermitida('/v1/payments/search') && !rutaMpPermitida(undefined), 'cualquier otra ruta, con "..", parámetros o sin texto: rechazada');
+assert(!rutaMpPermitida('/users/me?x=1') && !rutaMpPermitida('/users/me/../x') && !rutaMpPermitida('/users/123') && !rutaMpPermitida('/v1/payments/search?x=../../users/me') && !rutaMpPermitida('/v1/payments/search?a=1 b=2') && !rutaMpPermitida('/v1/payments/search?a=1;b=2') && !rutaMpPermitida('/v1/payments/search?' + 'a'.repeat(401)) && !rutaMpPermitida('/v1/payments/search?'), 'la búsqueda no acepta barras, espacios, ";", consultas vacías ni larguísimas, y /users solo es /users/me');
 
 // ── firma del aviso ──
 const secreto = 's3cr3to-de-prueba'; const ahora = Date.now(); const ts = String(ahora);

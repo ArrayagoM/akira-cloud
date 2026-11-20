@@ -33,7 +33,11 @@ const inyectar = (rel, ex) => { const f = path.join(__dirname, '..', rel); Modul
 inyectar('models/User.js', UserFalso);
 inyectar('models/Referido.js', { findOne: async () => null });
 inyectar('models/Log.js', { registrar: async (x) => { logs.push(x); } });
-inyectar('models/Pago.js', { create: async (x) => x });
+const pagosDb = new Map();
+inyectar('models/Pago.js', {
+  create: async (x) => { pagosDb.set(String(x.mpPagoId), { ...x, estado: 'aprobado' }); return x; },
+  findOneAndUpdate: async (f, upd) => { const p = pagosDb.get(String(f.mpPagoId)); if (!p || p.estado === 'reembolsado') return null; const antes = { ...p }; Object.assign(p, upd.$set); return antes; },
+});
 inyectar('middleware/auth.js', { requireAuth: (req, _res, next) => next() });
 inyectar('config/logger.js', { info() {}, warn() {}, error() {} });
 
@@ -136,17 +140,80 @@ const reiniciar = () => { consultasMp.length = 0; fallarBase = false; nuevoUsuar
   assert(r.status === 200 && usuarios.get(ID_USUARIO).plan === 'pro', 'con secreto y firma válida: se procesa');
   reiniciar();
   r = await llamar('post', '/webhook', { body: aviso(), query: { 'data.id': '1234567' }, headers: { 'x-request-id': 'r1', 'x-signature': `ts=${ts},v1=${firmar('1234567', 'r1', ts, 'otro')}` } });
-  assert(r.status === 401 && consultasMp.length === 0 && usuarios.get(ID_USUARIO).plan === 'trial', 'firma mala: 401 y NO se consulta a Mercado Pago ni se activa nada');
+  assert(r.status === 200 && usuarios.get(ID_USUARIO).plan === 'pro' && consultasMp.length === 1 && logs.some((l) => /no coincide/.test(JSON.stringify(l.detalle))), 'firma que no coincide (modo por defecto): el pago se vuelve a pedir a Mercado Pago, se activa si es real y queda constancia de que la firma no coincidía (un secreto viejo ya no pierde cobros)');
+  reiniciar();
   r = await llamar('post', '/webhook', { body: aviso(), query: { 'data.id': '1234567' }, headers: { 'x-request-id': 'r1', 'x-signature': `ts=${ts},v1=abc` } });
-  assert(r.status === 401, 'firma truncada: 401 (antes pasaba)');
+  assert(r.status === 200 && usuarios.get(ID_USUARIO).plan === 'pro', 'firma truncada (modo por defecto): igual se verifica contra Mercado Pago');
+  reiniciar(); respuestaMp = (p) => pagoMp(Number(p.split('/').pop()), { status: 'pending' });
+  r = await llamar('post', '/webhook', { body: aviso(), query: { 'data.id': '1234567' }, headers: { 'x-request-id': 'r1', 'x-signature': `ts=${ts},v1=${firmar('1234567', 'r1', ts, 'otro')}` } });
+  assert(r.status === 200 && usuarios.get(ID_USUARIO).plan === 'trial', 'firma que no coincide y el pago NO está aprobado en Mercado Pago: no se activa nada (lo que vale es lo que contesta Mercado Pago)');
+  reiniciar();
   r = await llamar('post', '/webhook', { body: aviso(), headers: {} });
   assert(r.status === 200 && usuarios.get(ID_USUARIO).plan === 'pro', 'con secreto pero aviso sin cabecera de firma, modo por defecto: se procesa (no se rompen cobros reales)');
   process.env.MP_WEBHOOK_FIRMA_ESTRICTA = '1'; reiniciar();
   r = await llamar('post', '/webhook', { body: aviso(), headers: {} });
   assert(r.status === 401 && consultasMp.length === 0, 'modo estricto (MP_WEBHOOK_FIRMA_ESTRICTA=1): sin firma, 401');
+  r = await llamar('post', '/webhook', { body: aviso(), query: { 'data.id': '1234567' }, headers: { 'x-request-id': 'r1', 'x-signature': `ts=${ts},v1=${firmar('1234567', 'r1', ts, 'otro')}` } });
+  assert(r.status === 401 && consultasMp.length === 0 && usuarios.get(ID_USUARIO).plan === 'trial', 'modo estricto con firma mala: 401, no se consulta a Mercado Pago ni se activa nada');
   r = await llamar('post', '/webhook', { body: aviso(), query: { 'data.id': '1234567' }, headers: { 'x-request-id': 'r1', 'x-signature': `ts=${ts},v1=${firmar('1234567', 'r1', ts)}` } });
   assert(r.status === 200 && usuarios.get(ID_USUARIO).plan === 'pro', 'modo estricto con firma válida: se procesa');
   delete process.env.MP_PLATFORM_WEBHOOK_SECRET; delete process.env.MP_WEBHOOK_FIRMA_ESTRICTA;
+
+  // ── CAM-025: controles extra y constancia de cada aviso ──
+  const con = (extra) => (p) => pagoMp(Number(p.split('/').pop()), extra);
+  reiniciar(); respuestaMp = con({ live_mode: false });
+  r = await llamar('post', '/webhook', { body: aviso() });
+  assert(r.status === 200 && usuarios.get(ID_USUARIO).plan === 'trial', 'pago hecho en modo de prueba (live_mode false): 200 y NO activa el plan');
+  reiniciar(); respuestaMp = con({ transaction_amount_refunded: 49000 });
+  r = await llamar('post', '/webhook', { body: aviso() });
+  assert(r.status === 200 && usuarios.get(ID_USUARIO).plan === 'trial', 'pago con devolución: 200 y NO activa el plan');
+  reiniciar(); respuestaMp = con({ metadata: { precio_esperado: 49000, plan_id: 'basico_mensual' } });
+  r = await llamar('post', '/webhook', { body: aviso() });
+  assert(r.status === 200 && usuarios.get(ID_USUARIO).plan === 'trial', 'el pago se armó para otro plan que el de la referencia: 200 y NO activa');
+  reiniciar(); respuestaMp = con({ metadata: { precio_esperado: 49000, plan_id: 'pro_mensual' } });
+  r = await llamar('post', '/webhook', { body: aviso() });
+  assert(r.status === 200 && usuarios.get(ID_USUARIO).plan === 'pro', 'pago con el plan que coincide y live_mode true: se activa como siempre');
+  reiniciar(); respuestaMp = con({ live_mode: true });
+  r = await llamar('post', '/verificar-pago', { body: { payment_id: '777' }, user: { _id: ID_USUARIO } });
+  assert(r.status === 200 && usuarios.get(ID_USUARIO).plan === 'pro', '/verificar-pago de un pago real (live_mode true): sigue activando');
+  reiniciar(); respuestaMp = con({ live_mode: false });
+  r = await llamar('post', '/verificar-pago', { body: { payment_id: '778' }, user: { _id: ID_USUARIO } });
+  assert(r.status === 409 && usuarios.get(ID_USUARIO).plan === 'trial', '/verificar-pago de un pago de prueba: 409 y no activa');
+
+  // constancia de cada aviso en la base
+  logs.length = 0; reiniciar();
+  await llamar('post', '/webhook', { body: aviso(8001) });
+  assert(logs.some((l) => /^Aviso de Mercado Pago · pago 8001 · recibido/.test(l.mensaje) && l.tipo === 'bot_payment'), 'cada aviso de pago queda anotado en la base ("recibido") antes de procesarlo');
+  logs.length = 0; reiniciar(); respuestaMp = con({ status: 'pending' });
+  await llamar('post', '/webhook', { body: aviso(8002) });
+  assert(logs.some((l) => /pago 8002 · sin activar \(estado pending\)/.test(l.mensaje)), 'un pago no aprobado deja anotado por qué no se activó');
+  logs.length = 0; reiniciar(); respuestaMp = () => new Error('sin red');
+  r = await llamar('post', '/webhook', { body: aviso(8003) });
+  assert(r.status === 500 && logs.some((l) => l.nivel === 'error' && /pago 8003 · error/.test(l.mensaje)), 'si algo falla y se pide reintento, queda anotado con nivel error');
+  logs.length = 0; reiniciar(); respuestaMp = con({ external_reference: 'otra-cosa' });
+  await llamar('post', '/webhook', { body: aviso(8004) });
+  assert(logs.some((l) => l.nivel === 'warn' && /pago 8004 · sin activar \(la referencia del pago no es de Akira\)/.test(l.mensaje)), 'un pago que no es de una suscripción de Akira queda anotado como tal');
+  assert(!logs.some((l) => /TEST-token/.test(JSON.stringify(l))), 'nunca se anota el token de Mercado Pago');
+  logs.length = 0; reiniciar(); await llamar('post', '/webhook', { body: aviso(8005) }); logs.length = 0;
+  await llamar('post', '/webhook', { body: aviso(8005) });
+  assert(logs.some((l) => /pago 8005 · sin activar \(ya_procesado\)/.test(l.mensaje) && l.nivel === 'info'), 'el mismo pago otra vez: queda anotado como ya procesado (sin alarma)');
+
+  // devolución o contracargo de un pago ya cobrado
+  logs.length = 0; pagosDb.clear(); reiniciar();
+  await llamar('post', '/webhook', { body: aviso(9001) });
+  assert(pagosDb.get('9001') && pagosDb.get('9001').estado === 'aprobado', 'el pago aprobado quedó registrado en los ingresos');
+  respuestaMp = con({ status: 'refunded' });
+  r = await llamar('post', '/webhook', { body: aviso(9001) });
+  assert(r.status === 200 && pagosDb.get('9001').estado === 'reembolsado' && usuarios.get(ID_USUARIO).plan === 'pro' && logs.some((l) => l.nivel === 'warn' && /DEVUELTO/.test(l.mensaje)), 'devolución: el ingreso se marca "reembolsado", se avisa al admin y el plan NO se quita solo');
+  logs.length = 0; r = await llamar('post', '/webhook', { body: aviso(9001) });
+  assert(!logs.some((l) => /DEVUELTO|CONTRACARGO/.test(l.mensaje)), 'la misma devolución otra vez: no se vuelve a avisar');
+  pagosDb.set('9002', { mpPagoId: '9002', estado: 'aprobado', plan: 'pro', monto: 49000, userId: ID_USUARIO });
+  respuestaMp = con({ status: 'charged_back' }); logs.length = 0;
+  await llamar('post', '/webhook', { body: aviso(9002) });
+  assert(pagosDb.get('9002').estado === 'reembolsado' && logs.some((l) => /CONTRACARGO/.test(l.mensaje)), 'contracargo: se marca y se avisa como contracargo');
+  respuestaMp = con({ status: 'refunded' }); logs.length = 0;
+  r = await llamar('post', '/webhook', { body: aviso(9999) });
+  assert(r.status === 200 && !logs.some((l) => /DEVUELTO/.test(l.mensaje)), 'devolución de un pago que Akira nunca registró: 200 y sin alarma');
 
   console.log('\n✅ Todos los tests de las rutas de cobro pasaron.\n');
   process.exit(0);
