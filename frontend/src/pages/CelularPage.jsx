@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Bot, Activity, BarChart3, Settings, RefreshCw, Bell, LogOut, Share, Plus, Smartphone, Loader2, Eye, EyeOff, Camera } from 'lucide-react';
+import { Bot, Activity, BarChart3, Settings, RefreshCw, Bell, LogOut, Share, Plus, Smartphone, Loader2, Eye, EyeOff, Camera, MessageSquare, Calendar, TrendingUp, TrendingDown, HandCoins, Truck, Users, FileText } from 'lucide-react';
 import ElegirResumen from '../components/ElegirResumen';
 import HoyNegocio from '../components/celular/HoyNegocio';
 import CargarProducto from '../components/celular/CargarProducto';
@@ -9,7 +9,8 @@ import useSondeo from '../components/celular/useSondeo';
 import { CLAVE_BORRADOR } from '../lib/productoCelular';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
-import { describirBot, hace, accionesDisponibles, lineasResumen, vigenciaResumen, avisoResumen, ordenesRecientes, ordenesPendientes, estadoEfectivoOrden, mensajeOrden, leerOrdenGuardada, instantaneaOffline, CLAVE_ULTIMO_ESTADO, VENCE_ORDEN_MS, AVISO_ORDEN_LENTA_MS } from '../lib/estadoMovil';
+import { AVISO_SIN_DATO } from '../lib/resumenVer';
+import { describirBot, hace, pesos as pesosMovil, accionesDisponibles, lineasResumen, vigenciaResumen, avisoResumen, ordenesRecientes, ordenesPendientes, estadoEfectivoOrden, mensajeOrden, leerOrdenGuardada, instantaneaOffline, CLAVE_ULTIMO_ESTADO, VENCE_ORDEN_MS, AVISO_ORDEN_LENTA_MS } from '../lib/estadoMovil';
 import { activarAvisos, desactivarAvisos, avisosActivos, soportaAvisos, esIPhone, estaInstalada } from '../services/avisosWeb';
 
 // App del celular de Akira, dentro de la web: se instala en la pantalla de inicio (iPhone y Android) y sirve para
@@ -213,19 +214,49 @@ function PestañaResumen({ estado, recargar }) {
       <h2 className="text-xl font-bold">Hoy</h2>
       <p className="text-sm mb-4" style={{ color: 'var(--text2, #9aa8b8)' }}>Cómo viene tu negocio. Solo para mirar: desde acá no se cambia nada.</p>
       <HoyNegocio />
-      <ElegirResumen alCambiar={recargar} />
-      {conResumen.length === 0 && <div className="card"><p className="font-bold">Todavía no hay datos para mostrar</p><p className="text-sm mt-1.5" style={{ color: 'var(--text2, #9aa8b8)' }}>Activá “Ver tu negocio desde el celular” en Akira (PC) → Inicio. Es opcional y lo podés apagar cuando quieras.</p></div>}
-      {conResumen.map((pc) => {
-        const vig = vigenciaResumen(pc.resumen, pc.resumenEn, new Date(estado?.ahora || Date.now()));
-        const aviso = avisoResumen(vig, pc.resumenEn, new Date(estado?.ahora || Date.now()));
+      {conResumen.length === 0 && <><ElegirResumen alCambiar={recargar} /><div className="card"><p className="font-bold">Todavía no hay datos para mostrar</p><p className="text-sm mt-1.5" style={{ color: 'var(--text2, #9aa8b8)' }}>Activá “Ver tu negocio desde el celular” en Akira (PC) → Inicio. Es opcional y lo podés apagar cuando quieras.</p></div></>}
+      {conResumen.map((pc, i) => {
+        const ahora = new Date(estado?.ahora || Date.now());
+        const rs = pc.resumen;
+        const vig = vigenciaResumen(rs, pc.resumenEn, ahora);
+        const aviso = avisoResumen(vig, pc.resumenEn, ahora);
+        // Un número "de hoy" o "del mes" que ya es de otro día o mes se muestra como "—" (no se inventa ni se deja el viejo).
+        const vHoy = (v) => (vig.conocido && !vig.esDeHoy ? '—' : v);
+        const vMes = (v) => (vig.conocido && !vig.esDelMes ? '—' : v);
+        const resultado = (rs.ingresosMes || 0) - (rs.gastosMes || 0);
+        // Misma tarjeta "Tu negocio hoy" que ve el usuario en la web de escritorio. Solo se muestra lo que llegó (el usuario elige qué ver).
+        const tarjetas = [
+          [['mensajesHoy'], MessageSquare, 'Mensajes hoy', vHoy(String(rs.mensajesHoy)), '#00e87b'],
+          [['turnosHoy'], Calendar, 'Turnos hoy', vHoy(String(rs.turnosHoy)), '#7dd3fc'],
+          [['ingresosMes'], TrendingUp, 'Ingresos del mes', vMes(pesosMovil(rs.ingresosMes)), '#34d399'],
+          [['gastosMes'], TrendingDown, 'Gastos del mes', vMes(pesosMovil(rs.gastosMes)), '#f87171'],
+          [['ingresosMes', 'gastosMes'], TrendingUp, 'Resultado del mes', vMes(`${resultado < 0 ? '-' : ''}${pesosMovil(Math.abs(resultado))}`), resultado >= 0 ? '#34d399' : '#f87171'],
+          [['teDeben'], HandCoins, 'Te deben', pesosMovil(rs.teDeben), '#fbbf24'],
+          [['debes'], Truck, 'Debés', pesosMovil(rs.debes), '#f87171'],
+          [['clientes'], Users, 'Clientes', String(rs.clientes), '#e5e7eb'],
+        ].filter(([claves]) => claves.every((k) => rs[k] !== undefined && rs[k] !== null));
         return (
-        <div key={pc.deviceId} className="mb-5">
-          {pcs.length > 1 && <p className="text-xs font-bold uppercase tracking-wide mb-2" style={{ color: 'var(--text2, #9aa8b8)' }}>{pc.nombre}</p>}
-          <div className="grid grid-cols-2 gap-3">
-            {lineasResumen(pc.resumen, vig).map((l) => <div key={l.clave} className="card"><p className="text-2xl font-extrabold truncate" style={{ color: '#00e87b' }}>{l.valor}</p><p className="text-xs mt-1" style={{ color: 'var(--text2, #9aa8b8)' }}>{l.etiqueta}</p></div>)}
+        <div key={pc.deviceId} className="card mb-5">
+          <div className="flex items-center justify-between flex-wrap gap-x-3 gap-y-1 mb-3">
+            <p className="text-sm font-semibold flex items-center gap-2"><Smartphone size={15} style={{ color: '#00e87b' }} />Tu negocio hoy</p>
+            <p className="text-[11px]" style={{ color: 'var(--muted, #64748b)' }}>Actualizado {hace(pc.resumenEn)}{pcs.length > 1 && pc.nombre ? ` · ${pc.nombre}` : ''}</p>
           </div>
-          <p className="text-xs mt-2" style={{ color: 'var(--text2, #9aa8b8)' }}>Actualizado {hace(pc.resumenEn)}</p>
-          {aviso && <p className="text-xs mt-2 font-semibold" style={{ color: '#fbbf24' }}>{aviso}</p>}
+          {i === 0 && <ElegirResumen alCambiar={recargar} />}
+          {tarjetas.length > 0 && (
+            <div className="grid grid-cols-2 gap-2.5">
+              {tarjetas.map(([, I, t, v, c]) => (
+                <div key={t} className="rounded-lg border border-white/10 p-2.5">
+                  <div className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--text2, #9aa8b8)' }}><I size={12} style={{ color: c }} />{t}</div>
+                  <p className="text-lg font-bold mt-0.5 truncate" style={{ color: c }}>{v}</p>
+                </div>
+              ))}
+            </div>
+          )}
+          {tarjetas.length === 0 && rs.documentosPendientes === 0 && <p className="text-xs" style={{ color: 'var(--text2, #9aa8b8)' }}>No tenés documentos sin revisar.</p>}
+          {tarjetas.length === 0 && !(rs.documentosPendientes >= 0) && <p className="text-xs" style={{ color: 'var(--text2, #9aa8b8)' }}>{AVISO_SIN_DATO}</p>}
+          {aviso && <p className="text-xs mt-3 font-semibold" style={{ color: '#fbbf24' }}>{aviso}</p>}
+          {rs.documentosPendientes > 0 && <p className="text-xs mt-3 flex items-center gap-1.5" style={{ color: '#fbbf24' }}><FileText size={13} />Tenés {rs.documentosPendientes} documento(s) sin revisar en la app.</p>}
+          <p className="text-[11px] mt-3" style={{ color: 'var(--muted, #64748b)' }}>Son solo números que tu PC envía mientras tenga activado "Ver tu negocio desde el celular". Podés apagarlo cuando quieras desde el Dashboard de la app y se borra de acá.</p>
         </div>
         );
       })}
