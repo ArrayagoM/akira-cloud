@@ -2,7 +2,7 @@
 // Validaciones del cobro con Mercado Pago, en funciones puras (se prueban sin red ni base):
 //  - idPagoValido / userIdValido: lo que llega por la URL o el cuerpo de un aviso nunca se usa tal cual.
 //  - rutaMpPermitida: el helper que habla con Mercado Pago solo puede pedir las rutas que Akira usa (consultar un pago, crear la preferencia,
-//    y, solo para el panel de administrador, ver la cuenta conectada y buscar pagos aprobados de los últimos días).
+//    y, solo para el panel de administrador, ver la cuenta conectada, su saldo y buscar pagos aprobados de los últimos días).
 //  - verificarFirmaMp: firma del aviso (x-signature). Por defecto NO rechaza avisos sin firma (el manifiesto nunca se
 //    probó en producción: endurecer de golpe podría rechazar cobros reales); sí rechaza una firma presente y mala.
 //    Con MP_WEBHOOK_FIRMA_ESTRICTA=1 un aviso sin firma válida se rechaza.
@@ -22,7 +22,7 @@ function userIdValido(v) {
 }
 
 // La búsqueda admite solo letras, números y los signos de una consulta (nunca "/" ni ".." con barra): un parámetro raro no arma otra ruta.
-const RUTA_MP = /^\/(v1\/payments\/\d{1,20}|checkout\/preferences|users\/me|v1\/payments\/search\?[A-Za-z0-9_.=&:%+\-]{1,400})$/;
+const RUTA_MP = /^\/(v1\/payments\/\d{1,20}|checkout\/preferences|users\/me|users\/\d{1,20}\/mercadopago_account\/balance|v1\/payments\/search\?[A-Za-z0-9_.=&:%+\-]{1,400})$/;
 function rutaMpPermitida(path) { return typeof path === 'string' && RUTA_MP.test(path); }
 
 /**

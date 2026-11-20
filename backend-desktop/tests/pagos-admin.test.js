@@ -138,6 +138,64 @@ const pagoMp = (id, ref, extra = {}) => ({ id, status: 'approved', transaction_a
   r = await admin.llamar('/pagos/reconciliar', post('admin', {}));
   assert(r.status === 200 && r.body.revisadosEnMercadoPago === 0 && r.body.faltantes === 0, 'una respuesta sin resultados no rompe: 0 pagos');
 
+  // ── saldo y facturado con Akira ──
+  let r2 = await admin.llamar('/pagos/mercadopago');
+  assert(r2.status === 401, '/pagos/mercadopago sin sesión: 401');
+  r2 = await admin.llamar('/pagos/mercadopago', como('user'));
+  assert(r2.status === 403, '/pagos/mercadopago con un usuario común: 403');
+  const saldoTodo = Date.now();
+  const mas = (dias) => new Date(saldoTodo + dias * 86400000).toISOString();
+  const detalle = (neto) => ({ net_received_amount: neto });
+  const pagosSaldo = [
+    pagoMp(11, ref(ID), { transaction_amount: 49000, transaction_details: detalle(46500), money_release_date: mas(-3), date_approved: '2026-11-01T10:00:00.000-03:00' }),   // ya liberado
+    pagoMp(12, ref(ID2, 'basico'), { transaction_amount: 21000, transaction_details: detalle(19900), money_release_date: mas(10), date_approved: '2026-11-18T10:00:00.000-03:00' }), // a liberar
+    pagoMp(13, ref(ID2), { transaction_amount: 49000, fee_details: [{ type: 'mercadopago_fee', amount: 2000 }], money_release_date: mas(-1), date_approved: '2026-11-10T10:00:00.000-03:00' }), // neto = bruto - comisiones
+    pagoMp(14, ref(ID), { transaction_amount: 49000, transaction_amount_refunded: 49000 }), // devuelto: no cuenta
+    pagoMp(15, 'cobro-de-un-cliente-del-bot', { transaction_amount: 99999 }),                // no es de Akira: no cuenta
+  ];
+  process.env.MP_PLATFORM_ACCESS_TOKEN = 'APP_USR-token-super-secreto-123'; consultasMp.length = 0;
+  respuestaMp = (ruta) => {
+    if (ruta === '/users/me') return { id: 555, nickname: 'AKIRA CLOUD', site_id: 'MLA', email: 'dueno@privado.com' };
+    if (ruta === '/users/555/mercadopago_account/balance') return { total_amount: 1500.5, available_balance: 1000, unavailable_balance: 500.5, currency_id: 'ARS' };
+    return { results: ruta.includes('offset=0') ? pagosSaldo : [] };
+  };
+  pagosRegistrados = [{ mpPagoId: '11', monto: 49000 }, { mpPagoId: '12', monto: 21000 }];
+  r2 = await admin.llamar('/pagos/mercadopago', como('admin'));
+  assert(r2.status === 200 && r2.body.cuenta.id === 555 && r2.body.saldo.disponible === true && r2.body.saldo.total === 1500.5 && r2.body.saldo.paraRetirar === 1000 && r2.body.saldo.aLiberar === 500.5 && r2.body.saldo.moneda === 'ARS', 'muestra el saldo de la cuenta: total, para retirar y a liberar');
+  assert(consultasMp[0] === '/users/me' && consultasMp[1] === '/users/555/mercadopago_account/balance' && /NOW-90DAYS/.test(consultasMp[2]), 'consulta la cuenta, su saldo y los pagos de los últimos 90 días (por defecto)');
+  const a = r2.body.akira;
+  assert(a.pagos === 3 && a.bruto === 119000 && a.neto === 46500 + 19900 + 47000 && a.comisiones === 119000 - (46500 + 19900 + 47000), 'facturado con Akira: 3 pagos de suscripción, bruto, neto y comisiones (neto = el que informa Mercado Pago, o bruto menos comisiones)');
+  assert(a.netoLiberado === 46500 + 47000 && a.netoALiberar === 19900 && new Date(a.proximaLiberacion).getTime() > saldoTodo && a.devueltos === 1, 'separa lo ya liberado de lo que falta liberar, cuenta aparte los devueltos y NO suma el cobro que no es de Akira');
+  assert(a.primerPago === '2026-11-01T10:00:00.000-03:00' && a.ultimoPago === '2026-11-18T10:00:00.000-03:00' && a.incompleto === false, 'primer y último pago, y avisa que la lectura está completa');
+  assert(r2.body.registrado.pagos === 2 && r2.body.registrado.monto === 70000, 'compara con lo que Akira tiene registrado en sus ingresos');
+  assert(!/APP_USR|super-secreto|dueno@privado|p11@x\.com/.test(r2.texto), 'la respuesta no contiene el token, el email de la cuenta ni los emails de los pagadores');
+
+  // Mercado Pago no deja leer el saldo: igual se informa lo facturado
+  respuestaMp = (ruta) => {
+    if (ruta === '/users/me') return { id: 555, nickname: 'AKIRA CLOUD', site_id: 'MLA' };
+    if (ruta.endsWith('/balance')) throw Object.assign(new Error('forbidden'), { status: 403 });
+    return { results: ruta.includes('offset=0') ? pagosSaldo : [] };
+  };
+  r2 = await admin.llamar('/pagos/mercadopago?dias=30', como('admin'));
+  assert(r2.status === 200 && r2.body.saldo.disponible === false && /no deja leer el saldo/.test(r2.body.saldo.motivo) && r2.body.akira.pagos === 3, 'si Mercado Pago no deja leer el saldo con esa credencial: lo dice y el resto de los datos sigue saliendo');
+  assert(/NOW-30DAYS/.test(consultasMp[consultasMp.length - 1]), 'los días del pedido se usan en la búsqueda');
+  respuestaMp = (ruta) => (ruta === '/users/me' ? { id: 555 } : ruta.endsWith('/balance') ? { currency_id: 'ARS' } : { results: [] });
+  r2 = await admin.llamar('/pagos/mercadopago', como('admin'));
+  assert(r2.status === 200 && r2.body.saldo.disponible === false && r2.body.akira.pagos === 0 && r2.body.akira.bruto === 0, 'saldo sin números y sin pagos: no inventa nada (todo en cero, saldo "no disponible")');
+  respuestaMp = (ruta) => (ruta === '/users/me' ? { nickname: 'SIN-ID' } : { results: [] });
+  r2 = await admin.llamar('/pagos/mercadopago', como('admin'));
+  assert(r2.status === 200 && r2.body.saldo.disponible === false, 'si la cuenta no trae id: no se consulta el saldo');
+  consultasMp.length = 0;
+  respuestaMp = (ruta) => (ruta === '/users/me' ? { id: 555 } : ruta.endsWith('/balance') ? { total_amount: 1 } : { results: Array.from({ length: 100 }, (_, i) => pagoMp(3000 + i, ref(ID2), { transaction_details: detalle(1) })) });
+  r2 = await admin.llamar('/pagos/mercadopago?dias=9999', como('admin'));
+  assert(r2.body.akira.incompleto === true && r2.body.akira.pagos === 300 && /NOW-365DAYS/.test(consultasMp[consultasMp.length - 1]), 'con más de 300 pagos avisa que la lectura puede estar incompleta, y los días se acotan a 365');
+  respuestaMp = () => Object.assign(new Error('boom con APP_USR-secreto'), { status: 500 });
+  r2 = await admin.llamar('/pagos/mercadopago', como('admin'));
+  assert(r2.status === 500 && !/boom|APP_USR/.test(r2.texto), 'si Mercado Pago no responde: 500 genérico, sin el error interno');
+  delete process.env.MP_PLATFORM_ACCESS_TOKEN; consultasMp.length = 0;
+  r2 = await admin.llamar('/pagos/mercadopago', como('admin'));
+  assert(r2.status === 503 && consultasMp.length === 0, 'sin credenciales en el servidor: 503 y no se consulta nada');
+
   await admin.cerrar();
   console.log('✅ pagos-admin: OK');
 })().catch((e) => { console.error(e.message, e.stack); process.exit(1); });

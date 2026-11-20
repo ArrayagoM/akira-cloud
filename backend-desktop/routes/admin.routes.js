@@ -89,6 +89,86 @@ router.get('/pagos/diagnostico', async (_req, res) => {
   }
 });
 
+// Busca en Mercado Pago los pagos APROBADOS de los últimos `dias` días y se queda con los que son de una suscripción de Akira
+// (external_reference "userId|plan|periodo|descuento"): los demás cobros de la cuenta no se tocan ni se cuentan.
+// Pide hasta 3 páginas de 100; si la última viene llena, avisa con `incompleto` (puede haber más pagos de los que se leyeron).
+async function buscarPagosSuscripcion(sub, seg, dias) {
+  const pagosMp = []; let incompleto = false;
+  for (let desde = 0; desde < 300; desde += 100) {
+    const r = await sub.mpRequest(`/v1/payments/search?sort=date_created&criteria=desc&range=date_created&begin_date=NOW-${dias}DAYS&end_date=NOW&status=approved&limit=100&offset=${desde}`);
+    const lote = Array.isArray(r && r.results) ? r.results : [];
+    pagosMp.push(...lote);
+    if (lote.length < 100) break;
+    if (desde === 200) incompleto = true;
+  }
+  const nuestros = [];
+  for (const p of pagosMp) {
+    const ref = sub.parsearExternalReference(p.external_reference);
+    if (!seg.userIdValido(ref.userId) || !sub.PLANES[`${ref.planKey}_${ref.periodo}`] || !seg.idPagoValido(p.id)) continue;
+    nuestros.push({ p, ref });
+  }
+  return { pagosMp, nuestros, incompleto };
+}
+
+// Tu cuenta de Mercado Pago: saldo y lo facturado con las suscripciones de Akira. Solo lectura, solo admin.
+//  · saldo: lo que informa Mercado Pago de la cuenta (total, disponible, a liberar). Si Mercado Pago no deja leerlo con esta credencial, lo dice.
+//  · akira: de los pagos aprobados de suscripciones: bruto cobrado, comisiones de Mercado Pago, neto, y cuánto del neto ya se liberó y cuánto falta liberar.
+//  · registrado: lo que tiene anotado Akira en sus ingresos, para comparar con lo que cobró Mercado Pago.
+const redondear2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+router.get('/pagos/mercadopago', async (req, res) => {
+  try {
+    const sub = require('./subscription.routes');
+    const seg = require('../lib/mp-seguridad');
+    const Pago = require('../models/Pago');
+    if (!process.env.MP_PLATFORM_ACCESS_TOKEN) return res.status(503).json({ error: 'Falta configurar las credenciales de Mercado Pago en el servidor.' });
+    const dias = Math.min(365, Math.max(1, parseInt(req.query.dias, 10) || 90));
+    const ahora = Date.now();
+
+    const yo = await sub.mpRequest('/users/me');
+    const cuenta = { id: yo.id || null, apodo: yo.nickname || null, pais: yo.site_id || null };
+
+    let saldo;
+    if (seg.idPagoValido(yo.id)) {
+      try {
+        const b = await sub.mpRequest(`/users/${yo.id}/mercadopago_account/balance`);
+        const total = Number(b.total_amount); const disponible = Number(b.available_balance); const noDisponible = Number(b.unavailable_balance);
+        saldo = Number.isFinite(total) || Number.isFinite(disponible)
+          ? { disponible: true, moneda: b.currency_id || 'ARS', total: redondear2(Number.isFinite(total) ? total : disponible + (noDisponible || 0)), paraRetirar: redondear2(disponible), aLiberar: redondear2(noDisponible) }
+          : { disponible: false, motivo: 'Mercado Pago no informó el saldo.' };
+      } catch (e) {
+        saldo = { disponible: false, http: e.status || null, motivo: e.status === 401 || e.status === 403 ? 'Mercado Pago no deja leer el saldo con esta credencial. Mirá el saldo en tu cuenta de Mercado Pago.' : 'Mercado Pago no respondió al pedir el saldo.' };
+      }
+    } else saldo = { disponible: false, motivo: 'No se pudo identificar la cuenta de Mercado Pago.' };
+
+    const { nuestros, incompleto } = await buscarPagosSuscripcion(sub, seg, dias);
+    const akira = { dias, pagos: 0, bruto: 0, comisiones: 0, neto: 0, netoLiberado: 0, netoALiberar: 0, devueltos: 0, primerPago: null, ultimoPago: null, proximaLiberacion: null, incompleto };
+    for (const { p } of nuestros) {
+      if (Number(p.transaction_amount_refunded) > 0) { akira.devueltos++; continue; }
+      const bruto = Number(p.transaction_amount) || 0;
+      const netoInformado = Number(p.transaction_details && p.transaction_details.net_received_amount);
+      const comisionesInformadas = Array.isArray(p.fee_details) ? p.fee_details.reduce((s, f) => s + (Number(f && f.amount) || 0), 0) : 0;
+      const neto = Number.isFinite(netoInformado) && netoInformado > 0 ? netoInformado : Math.max(0, bruto - comisionesInformadas);
+      const fecha = p.date_approved || p.date_created || null;
+      const libera = p.money_release_date ? new Date(p.money_release_date).getTime() : null;
+      akira.pagos++; akira.bruto += bruto; akira.neto += neto; akira.comisiones += Math.max(0, bruto - neto);
+      if (libera && libera > ahora) {
+        akira.netoALiberar += neto;
+        if (!akira.proximaLiberacion || libera < new Date(akira.proximaLiberacion).getTime()) akira.proximaLiberacion = new Date(libera).toISOString();
+      } else akira.netoLiberado += neto;
+      if (fecha && (!akira.primerPago || new Date(fecha) < new Date(akira.primerPago))) akira.primerPago = fecha;
+      if (fecha && (!akira.ultimoPago || new Date(fecha) > new Date(akira.ultimoPago))) akira.ultimoPago = fecha;
+    }
+    for (const k of ['bruto', 'comisiones', 'neto', 'netoLiberado', 'netoALiberar']) akira[k] = redondear2(akira[k]);
+
+    const registradosDb = await Pago.find({ estado: 'aprobado' }).select('monto').lean();
+    const registrado = { pagos: (registradosDb || []).length, monto: redondear2((registradosDb || []).reduce((s, x) => s + (Number(x.monto) || 0), 0)) };
+
+    res.json({ cuenta, saldo, akira, registrado, consultadoEn: new Date(ahora).toISOString() });
+  } catch (err) {
+    responderError(res, 'Admin GET /pagos/mercadopago', err, { mensaje: 'No se pudo consultar Mercado Pago. Probá de nuevo en un momento.' });
+  }
+});
+
 // Busca en Mercado Pago los pagos APROBADOS de suscripción de los últimos días y compara con lo registrado: los que Mercado Pago cobró y Akira no
 // registró (aviso perdido, servidor caído, webhook mal apuntado) salen como "faltante". Por defecto solo MIRA; con { aplicar: true } activa el plan
 // de los faltantes con la misma regla de siempre (monto, un pago activa una sola vez, referidos).
@@ -100,21 +180,7 @@ router.post('/pagos/reconciliar', async (req, res) => {
     const dias = Math.min(90, Math.max(1, parseInt(req.body && req.body.dias, 10) || 30));
     const aplicar = !!req.body && req.body.aplicar === true;
 
-    const pagosMp = [];
-    for (let desde = 0; desde < 300; desde += 100) {
-      const r = await sub.mpRequest(`/v1/payments/search?sort=date_created&criteria=desc&range=date_created&begin_date=NOW-${dias}DAYS&end_date=NOW&status=approved&limit=100&offset=${desde}`);
-      const lote = Array.isArray(r && r.results) ? r.results : [];
-      pagosMp.push(...lote);
-      if (lote.length < 100) break;
-    }
-
-    // Solo los pagos que son de una suscripción de Akira (userId|plan|periodo|descuento): los demás cobros de la cuenta no se tocan.
-    const nuestros = [];
-    for (const p of pagosMp) {
-      const ref = sub.parsearExternalReference(p.external_reference);
-      if (!seg.userIdValido(ref.userId) || !sub.PLANES[`${ref.planKey}_${ref.periodo}`] || !seg.idPagoValido(p.id)) continue;
-      nuestros.push({ p, ref });
-    }
+    const { pagosMp, nuestros, incompleto } = await buscarPagosSuscripcion(sub, seg, dias);
     const registrados = new Set((await Pago.find({ mpPagoId: { $in: nuestros.map((n) => String(n.p.id)) } }).select('mpPagoId').lean()).map((x) => String(x.mpPagoId)));
 
     const lista = [];
@@ -136,7 +202,7 @@ router.post('/pagos/reconciliar', async (req, res) => {
     }
     const faltantes = lista.filter((x) => x.estado === 'faltante');
     if (aplicar) await Log.registrar({ userId: req.user && req.user._id, tipo: 'admin_action', mensaje: `Reconciliación de pagos (${dias} días): ${faltantes.length} faltantes, ${faltantes.filter((x) => x.resultado === 'activado').length} activados` });
-    res.json({ dias, aplicar, revisadosEnMercadoPago: pagosMp.length, deSuscripcion: lista.length, registrados: lista.length - faltantes.length, faltantes: faltantes.length, pagos: lista.slice(0, 100) });
+    res.json({ dias, aplicar, revisadosEnMercadoPago: pagosMp.length, posiblementeIncompleto: incompleto, deSuscripcion: lista.length, registrados: lista.length - faltantes.length, faltantes: faltantes.length, pagos: lista.slice(0, 100) });
   } catch (err) {
     responderError(res, 'Admin POST /pagos/reconciliar', err, { mensaje: 'No se pudo consultar Mercado Pago. Probá de nuevo en un momento.' });
   }

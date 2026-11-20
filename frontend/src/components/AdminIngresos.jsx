@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Loader2, Wallet } from 'lucide-react';
 import api from '../services/api';
+import AdminMercadoPago from './AdminMercadoPago';
 
 // Ingresos por suscripciones: lo que Mercado Pago cobró de verdad, por mes y por plan, más las suscripciones vigentes.
 const pesos = (n) => '$' + Math.round(n || 0).toLocaleString('es-AR');
@@ -30,6 +31,7 @@ export default function AdminIngresos() {
   const variacion = i.mesAnterior > 0 ? Math.round(((i.mesActual - i.mesAnterior) / i.mesAnterior) * 100) : null;
   return (
     <div className="space-y-4">
+      <AdminMercadoPago />
       <p className="text-sm font-medium text-white flex items-center gap-2"><Wallet size={16} className="text-[var(--accent)]" /> Ingresos por suscripciones</p>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Dato titulo={`Este mes (${nombreMes(d.mesActual)})`} valor={pesos(i.mesActual)} nota={variacion === null ? 'Sin cobros el mes anterior' : `${variacion >= 0 ? '+' : ''}${variacion} % frente al mes anterior (${pesos(i.mesAnterior)})`} />
