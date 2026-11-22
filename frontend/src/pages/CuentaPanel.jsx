@@ -16,6 +16,7 @@ import { NOVEDADES } from '../data/novedades';
 import { vigenciaResumen, avisoResumen } from '../lib/estadoMovil';
 import { AVISO_SIN_DATO } from '../lib/resumenVer';
 import ElegirResumen from '../components/ElegirResumen';
+import CompartirConOtraApp from '../components/CompartirConOtraApp';
 
 // Panel de la versión web. El bot, la agenda, los clientes y la configuración viven en la app de
 // escritorio (en la PC del negocio); la web es para la cuenta: plan, equipos, uso, novedades,
@@ -209,6 +210,9 @@ export default function CuentaPanel() {
             </div>
           </div>
         ) : null}
+
+        {/* Compartir la parte contable con otra app (solo lectura, opcional) */}
+        {devices.length > 0 && <CompartirConOtraApp />}
 
         {/* Equipos */}
         {devices.length > 0 && (

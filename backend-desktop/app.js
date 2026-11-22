@@ -134,6 +134,7 @@ app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/subscriptions', subscriptionRoutes);
 app.use('/api/licenses', licensesRoutes);
 app.use('/api/mobile', require('./routes/mobile.routes'));
+app.use('/api/enlaces', require('./routes/enlaces.routes')); // compartir la parte contable con otra app, solo lectura (CAM-027)
 app.use('/api/bot', botGateRoutes);
 app.use('/api/sync', syncRoutes);
 app.use('/api/desktop', desktopRoutes);
