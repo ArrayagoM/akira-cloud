@@ -99,7 +99,7 @@ const S = require('../lib/seguridad-cuentas');
 
   // Google: secuestro previo
   const google = passport._strategy('google')._verify; const facebook = passport._strategy('facebook')._verify;
-  const entrar = (verify, perfil) => new Promise((res, rej) => verify('a', 'r', perfil, (e, u, i) => (e ? rej(e) : res({ u, i }))));
+  const entrar = (verify, perfil) => new Promise((res, rej) => verify({ query: {} }, 'a', 'r', perfil, (e, u, i) => (e ? rej(e) : res({ u, i }))));
   const perfil = (email, extra = {}) => ({ id: 'g-' + email, emails: [{ value: email, verified: true }], name: { givenName: 'Víctor', familyName: 'Real' }, photos: [], _json: { email_verified: true }, ...extra });
 
   // el atacante registra el email de la víctima con SU contraseña y sin verificar

@@ -5,6 +5,7 @@ import { Bot, Eye, EyeOff, AlertCircle, ArrowRight, Lock, Mail } from 'lucide-re
 import toast from 'react-hot-toast';
 import VerificarEmail from '../components/VerificarEmail';
 import { MENSAJE_OAUTH_FALLIDO } from '../lib/textosSesion';
+import { obtenerOrigen } from '../utils/origen';
 
 export default function Login() {
   const [form, setForm]       = useState({ email: '', password: '' });
@@ -97,7 +98,7 @@ export default function Login() {
           {/* OAuth buttons */}
           <div className="space-y-2.5 mb-5 animate-fade-up delay-150">
             <a
-              href={`${import.meta.env.VITE_API_URL?.replace('/api', '') || ''}/api/auth/google`}
+              href={`${import.meta.env.VITE_API_URL?.replace('/api', '') || ''}/api/auth/google?r=${encodeURIComponent(obtenerOrigen())}`}
               className="flex items-center justify-center gap-3 w-full py-2.5 rounded-lg text-sm font-medium transition-all duration-200 group"
               style={{ background: 'var(--surface3)', border: '1px solid var(--border)', color: 'var(--text2)' }}
               onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--border2)'; e.currentTarget.style.color = 'var(--text)'; e.currentTarget.style.background = 'var(--surface2)'; }}

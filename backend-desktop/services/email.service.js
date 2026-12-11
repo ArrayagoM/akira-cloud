@@ -84,6 +84,22 @@ async function enviarCodigoVerificacion(email, nombre, codigo) {
   return enviarEmail({ to: email, subject: 'Confirmá tu email en Akira Cloud', html, meta: { tipo: 'sistema' } });
 }
 
+// Alguien entró desde el celular a /descargar: Akira es de escritorio, así que le mandamos
+// el enlace a su email para que lo abra en su computadora. Sin cuenta, sin login: solo el email.
+async function enviarEnlaceDescarga(email, origen) {
+  const url = P.enlaceDescarga(origen || 'email-celular');
+  const html = P.marco({
+    titulo: 'Tu enlace para instalar Akira Cloud',
+    pie: 'Recibís este email porque pediste que te mandáramos el enlace de instalación desde tu celular.',
+    cuerpo: `
+      ${P.saludo()}
+      ${P.parrafo('Acá tenés el enlace para instalar Akira Cloud. Abrilo desde una computadora con Windows:')}
+      ${P.boton(url, 'Instalar Akira Cloud')}
+      ${P.parrafo(`Si el botón no funciona, copiá este enlace en tu navegador:<br><span style="color:#00e87b;word-break:break-all">${P.escapar(url)}</span>`, { color: '#6b6b6b', tam: 12, margen: '0 0 18px' })}`,
+  });
+  return enviarEmail({ to: email, subject: 'Tu enlace para instalar Akira Cloud', html, meta: { tipo: 'sistema' } });
+}
+
 async function enviarAlertaError(mensaje) {
   const adminEmail = process.env.ADMIN_EMAIL;
   if (!adminEmail) return;
@@ -97,4 +113,4 @@ async function enviarAlertaError(mensaje) {
   return enviarEmail({ to: adminEmail, subject: 'Akira Cloud: error crítico', html, meta: { tipo: 'sistema' } });
 }
 
-module.exports = { ultimoErrorEmail: () => ultimoError, enviarEmail, enviarRecuperoPassword, enviarCodigoVerificacion, enviarAlertaError };
+module.exports = { ultimoErrorEmail: () => ultimoError, enviarEmail, enviarRecuperoPassword, enviarCodigoVerificacion, enviarEnlaceDescarga, enviarAlertaError };

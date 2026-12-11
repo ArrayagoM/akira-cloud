@@ -65,6 +65,13 @@ export default function AdminDescargas() {
             <p className="text-[11px] text-gray-600 mt-2">Para medir una campaña, agregale <span className="font-mono">?r=nombre</span> al enlace de descarga (por ejemplo <span className="font-mono">akiracloud.lat/api/desktop/download?r=tiktok</span>).</p>
           </div>
         </div>
+
+        <div className="card">
+          <p className="text-sm text-white mb-2">Cuentas creadas, por origen (de dónde vino el registro, no solo la descarga)</p>
+          {!d.registrosPorOrigen?.length ? <p className="text-xs text-gray-500">Sin datos.</p> : <div className="space-y-1.5">{d.registrosPorOrigen.map((o) => (
+            <div key={o.origen} className="flex justify-between text-xs text-gray-300"><span>{nombreOrigen(o.origen)}</span><span>{o.total}</span></div>))}</div>}
+          <p className="text-[11px] text-gray-600 mt-2">Incluye registros con Google y Facebook: el mismo <span className="font-mono">?r=</span> del enlace que trajo a la persona, aunque se haya registrado con esas cuentas en vez de email.</p>
+        </div>
       </>)}
     </div>
   );

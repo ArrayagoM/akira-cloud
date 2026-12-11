@@ -13,6 +13,7 @@ const validator = require('validator');
 const S = require('../lib/seguridad-cuentas');
 const { mensajeEspera } = require('../lib/limite');
 const { esAutorreferido } = require('../lib/referidos');
+const { limpiarOrigen } = require('../lib/descargas');
 
 const HORA = 3600e3, DIA = 24 * HORA;
 const GENERICO_REENVIO = 'Si ese email tiene una cuenta pendiente de confirmar, te enviamos un código nuevo.';
@@ -97,6 +98,7 @@ function crearCuentas({ User, Referido, Log, enviarCodigo, limitar, secreto, log
       }
       user = await User.create({
         nombre: n.valor, apellido: a.valor, email, password: p.valor, celular: c.valor, pais, auth_provider: 'local',
+        origen: limpiarOrigen(b.origen),
         codigoReferido: await User.generarCodigoUnico(n.valor), codigoReferidoUsado: referente ? codigoUsado : '', descuentoReferido: referente ? 5000 : 0,
         emailVerificado: cfg.exigirVerificacion ? false : true, verifPedidoEn: new Date(t),
       });

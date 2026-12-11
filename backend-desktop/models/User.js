@@ -24,6 +24,8 @@ const UserSchema = new mongoose.Schema(
     celular:  { type: String, trim: true, default: '' },
     pais:     { type: String, trim: true, default: 'Argentina' },
     direccion: { type: String, trim: true, default: '' },
+    // De dónde vino el registro (tiktok, facebook, web, etc.), tomado del `?r=` del enlace que trajo a la persona. 'directo' = sin parámetro.
+    origen:   { type: String, trim: true, maxlength: 30, default: 'directo' },
 
     auth_provider: {
       type: String,

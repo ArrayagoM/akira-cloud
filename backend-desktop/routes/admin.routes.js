@@ -217,13 +217,15 @@ router.get('/descargas', async (req, res) => {
   try {
     const dias = Math.min(365, Math.max(1, parseInt(req.query.dias, 10) || 30));
     const Descarga = require('../models/Descarga');
-    const [lista, usuarios, equipos, conEquipo] = await Promise.all([
+    const [lista, usuarios, equipos, conEquipo, registrosPorOrigenRaw] = await Promise.all([
       Descarga.find({}).select('plataforma origen visitante fecha').sort({ fecha: -1 }).limit(TOPE_DESCARGAS).lean(),
       User.countDocuments({}),
       Device.countDocuments({}),
       Device.distinct('userId'),
+      User.aggregate([{ $group: { _id: '$origen', total: { $sum: 1 } } }, { $sort: { total: -1 } }]),
     ]);
-    res.json(require('../lib/descargas').resumir({ descargas: lista, dias, embudo: { usuarios, equipos, usuariosConEquipo: conEquipo.length } }));
+    const registrosPorOrigen = registrosPorOrigenRaw.map((x) => ({ origen: x._id || 'directo', total: x.total }));
+    res.json({ ...require('../lib/descargas').resumir({ descargas: lista, dias, embudo: { usuarios, equipos, usuariosConEquipo: conEquipo.length } }), registrosPorOrigen });
   } catch (e) { logger.error('[Admin] descargas: ' + e.message); res.status(500).json({ error: 'No se pudieron calcular las descargas' }); }
 });
 

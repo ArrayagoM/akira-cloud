@@ -15,6 +15,7 @@ inyectar('models/User.js', {
   findById: (id) => consulta(id === '66f1a2b3c4d5e6f7a8b9c0d1' ? usuariosDB.aaa : null),
   findByIdAndUpdate: async (id, upd) => { reg.usuarioActualizado = { id, upd }; return {}; },
   find: () => consulta([]), countDocuments: async () => 10,
+  aggregate: async () => [{ _id: 'web', total: 7 }, { _id: null, total: 3 }],
 });
 inyectar('models/Log.js', { registrar: async () => {}, find: (q) => { reg.logs = q; return consulta([]); }, countDocuments: async () => 0 });
 inyectar('models/Referido.js', {});
@@ -71,6 +72,7 @@ const { escaparRegex } = require('../lib/regex-seguro');
   assert(reg.descargas.sort && reg.descargas.sort[0].fecha === -1, '/descargas: se leen primero las más nuevas (sort por fecha descendente)');
   assert(reg.descargas.limit && reg.descargas.limit[0] === 50000, '/descargas: la lectura tiene un tope (50.000 filas)');
   assert(String(reg.descargas.select[0]) === 'plataforma origen visitante fecha', '/descargas: sigue leyendo solo los 4 campos que usa el resumen');
+  assert(r.body.registrosPorOrigen.length === 2 && r.body.registrosPorOrigen[0].origen === 'web' && r.body.registrosPorOrigen[1].origen === 'directo', '/descargas: también suma las cuentas creadas por origen (null se muestra como "directo")');
 
   // ── ingresos: proyección mínima ──
   r = await admin.llamar('/ingresos');

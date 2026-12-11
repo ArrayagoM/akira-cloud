@@ -18,6 +18,7 @@ const logger = require('../config/logger');
 const { expiracionSegunCliente, payloadDe, evaluarRenovacion } = require('../lib/sesion');
 const S = require('../lib/seguridad-cuentas');
 const { consumir, consumirTodos, mensajeEspera } = require('../lib/limite');
+const { limpiarOrigen } = require('../lib/descargas');
 const { crearCuentas } = require('../services/cuentas.service');
 const R = require('../lib/referidos');
 const { responderError } = require('../lib/errores');
@@ -425,10 +426,20 @@ function verificadorCoincide(verifier, desafio) {
   return calculado.length === esperado.length && crypto.timingSafeEqual(calculado, esperado);
 }
 
+// ── Origen de marketing (solo flujo web) ─────────────────────
+// La web abre /google?r=tiktok (mismo nombre de parámetro y mismo normalizador que ya
+// usan los enlaces de descarga — lib/descargas.js). Viaja en `state` igual que el puerto
+// de escritorio o el desafío de celular; config/passport.js lo lee para marcar la cuenta
+// SOLO si es nueva.
+function stateDeOrigen(req) {
+  if (!req.query.r) return undefined;
+  return jwt.sign({ og: limpiarOrigen(req.query.r) }, process.env.JWT_SECRET, { expiresIn: '10m' });
+}
+
 function iniciarOAuth(proveedor, scope) {
   return (req, res, next) => {
     const opts = { session: false, scope };
-    const state = stateDeEscritorio(req) || stateDeMovil(req);
+    const state = stateDeEscritorio(req) || stateDeMovil(req) || stateDeOrigen(req);
     if (state) opts.state = state;
     passport.authenticate(proveedor, opts)(req, res, next);
   };

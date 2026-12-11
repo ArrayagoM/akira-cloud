@@ -5,6 +5,7 @@ import { Bot, Eye, EyeOff, AlertCircle, CheckCircle, ArrowRight, Mail, User, Loc
 import toast from 'react-hot-toast';
 import VerificarEmail from '../components/VerificarEmail';
 import { errorNombre, errorEmail, errorPassword, requisitosPassword, limpiar } from '../utils/validaciones';
+import { obtenerOrigen } from '../utils/origen';
 
 export default function Register() {
   const [form, setForm]       = useState({ nombre: '', apellido: '', email: '', password: '', pais: 'Argentina', codigoReferidoUsado: '', sitio_web: '' });   // sitio_web: campo trampa para robots (las personas no lo ven)
@@ -41,7 +42,7 @@ export default function Register() {
     if (primero) { setError(primero); return; }
     setLoading(true);
     try {
-      const r = await register({ ...form, nombre: limpiar(form.nombre, 80), apellido: limpiar(form.apellido, 80), email: limpiar(form.email, 254).toLowerCase(), formToken });
+      const r = await register({ ...form, nombre: limpiar(form.nombre, 80), apellido: limpiar(form.apellido, 80), email: limpiar(form.email, 254).toLowerCase(), formToken, origen: obtenerOrigen() });
       if (r.requiereVerificacion) { setVerificando(r.email); return; }
       toast.success(`¡Bienvenido, ${r.user.nombre}! Tu prueba gratuita ya empezó: son 7 días de uso, solo cuentan los días en que el bot atiende mensajes.`);
       navigate('/dashboard');
@@ -110,7 +111,7 @@ export default function Register() {
           {/* Google OAuth */}
           <div className="mb-5 animate-fade-up delay-150">
             <a
-              href={`${import.meta.env.VITE_API_URL?.replace('/api', '') || ''}/api/auth/google`}
+              href={`${import.meta.env.VITE_API_URL?.replace('/api', '') || ''}/api/auth/google?r=${encodeURIComponent(obtenerOrigen())}`}
               className="flex items-center justify-center gap-3 w-full py-2.5 rounded-lg text-sm font-medium transition-all duration-200"
               style={{ background: 'var(--surface3)', border: '1px solid var(--border)', color: 'var(--text2)' }}
               onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--border2)'; e.currentTarget.style.color = 'var(--text)'; e.currentTarget.style.background = 'var(--surface2)'; }}

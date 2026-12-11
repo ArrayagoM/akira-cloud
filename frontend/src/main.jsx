@@ -4,6 +4,11 @@ import { BrowserRouter } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import App from './App';
 import './index.css';
+import { capturarOrigen } from './utils/origen';
+
+// Antes de cualquier navegación de React Router: si la URL trae ?r=, se guarda para
+// usarla al registrarse, aunque la persona pase por varias páginas antes de crear la cuenta.
+capturarOrigen();
 
 // ── Error Boundary global — captura crashes silenciosos ───────
 class ErrorBoundary extends React.Component {

@@ -6,9 +6,23 @@ const GoogleStrategy   = require('passport-google-oauth20').Strategy;
 const FacebookStrategy = require('passport-facebook').Strategy;
 const LocalStrategy    = require('passport-local').Strategy;
 const bcrypt           = require('bcryptjs');
+const jwt              = require('jsonwebtoken');
 const User             = require('../models/User');
 const logger           = require('./logger');
 const { decidirVinculoOAuth } = require('../lib/seguridad-cuentas');
+const { limpiarOrigen } = require('../lib/descargas');
+
+// De dónde vino el registro (tiktok, facebook, web...), firmado en el `state` de OAuth por
+// auth.routes.js (stateDeOrigen). Solo se usa para marcar una cuenta NUEVA; no afecta el login.
+function origenDeState(req) {
+  if (!req?.query?.state) return 'directo';
+  try {
+    const { og } = jwt.verify(String(req.query.state), process.env.JWT_SECRET, { algorithms: ['HS256'] });
+    return typeof og === 'string' ? limpiarOrigen(og) : 'directo';
+  } catch {
+    return 'directo';
+  }
+}
 
 module.exports = (passport) => {
 
@@ -73,8 +87,9 @@ module.exports = (passport) => {
         clientSecret: process.env.GOOGLE_CLIENT_SECRET,
         callbackURL:  process.env.GOOGLE_CALLBACK_URL,
         scope: ['profile', 'email'],
+        passReqToCallback: true,
       },
-      async (_accessToken, _refreshToken, profile, done) => {
+      async (req, _accessToken, _refreshToken, profile, done) => {
         try {
           const email = profile.emails?.[0]?.value?.toLowerCase();
           if (!email) return done(null, false, { message: 'No se pudo obtener el email de Google' });
@@ -92,6 +107,7 @@ module.exports = (passport) => {
               auth_provider: 'google',
               googleId:      profile.id,
               avatar:        profile.photos?.[0]?.value,
+              origen:        origenDeState(req),
               emailVerificado: true,
               status:        'activo',
               rol:           'user',
@@ -125,8 +141,9 @@ module.exports = (passport) => {
         clientSecret: process.env.FACEBOOK_APP_SECRET,
         callbackURL:  process.env.FACEBOOK_CALLBACK_URL,
         profileFields: ['id', 'emails', 'name', 'photos'],
+        passReqToCallback: true,
       },
-      async (_accessToken, _refreshToken, profile, done) => {
+      async (req, _accessToken, _refreshToken, profile, done) => {
         try {
           const email = profile.emails?.[0]?.value?.toLowerCase();
           if (!email) return done(null, false, { message: 'No se pudo obtener el email de Facebook' });
@@ -143,6 +160,7 @@ module.exports = (passport) => {
               auth_provider: 'facebook',
               facebookId:    profile.id,
               avatar:        profile.photos?.[0]?.value,
+              origen:        origenDeState(req),
               emailVerificado: true,
               status:        'activo',
               rol:           'user',

@@ -9,6 +9,9 @@ const router = require('express').Router();
 const logger = require('../config/logger');
 const descargas = require('../lib/descargas');
 const { versionesDeEntorno } = require('../lib/version-app');
+const S = require('../lib/seguridad-cuentas');
+const { consumir, mensajeEspera } = require('../lib/limite');
+const { enviarEnlaceDescarga } = require('../services/email.service');
 
 // Anota la descarga para el contador del panel de administración. Nunca demora ni rompe la descarga: si algo falla, se descarga igual.
 // (En Vercel hay que esperar el guardado antes de responder, por eso lleva un tope de tiempo corto.)
@@ -98,6 +101,20 @@ router.get('/download', async (req, res) => {
   if (!u) return res.status(404).json({ error: 'El instalador todavía no está disponible' });
   await contar(req, 'windows');
   res.redirect(302, `${u}${u.includes('?') ? '&' : '?'}download=1`);
+});
+
+// Alguien entró a /descargar desde el celular: Akira es de escritorio, así que le
+// mandamos el enlace a su email para que lo abra en su computadora. No hace falta
+// cuenta ni que el email exista en ningún lado — siempre responde igual.
+router.post('/enviar-enlace', async (req, res) => {
+  const tope = await consumir(`enlace-desc:ip:${req.ip}`, { max: 5, ventanaMs: 60 * 60e3 });
+  if (!tope.ok) return res.status(429).json({ error: mensajeEspera(tope.reintentarEnSeg) });
+  const e = S.validarEmail(req.body?.email);
+  if (!e.ok) return res.status(400).json({ error: e.error });
+  const topeEmail = await consumir(`enlace-desc:em:${e.valor}`, { max: 3, ventanaMs: 60 * 60e3 });
+  if (!topeEmail.ok) return res.status(429).json({ error: mensajeEspera(topeEmail.reintentarEnSeg) });
+  await enviarEnlaceDescarga(e.valor, descargas.limpiarOrigen(req.body?.origen)).catch((err) => logger.warn('[Descargas] no se pudo mandar el enlace: ' + err.message));
+  res.json({ ok: true });
 });
 
 module.exports = router;

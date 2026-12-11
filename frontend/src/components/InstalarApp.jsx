@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Download, LogIn, QrCode, CheckCircle2, ChevronDown, Monitor, Laptop, Smartphone, ArrowRight } from 'lucide-react';
+import { obtenerOrigen } from '../utils/origen';
 
 // Servidor de licencias (Vercel): mismo JWT que la plataforma, así que el
 // panel web puede preguntarle si esta cuenta ya tiene la app instalada.
@@ -51,8 +52,9 @@ function Paso({ n, icono: Icono, titulo, texto, hecho, children }) {
 
 // compacto: versión para el Dashboard (sin preguntas frecuentes) — se
 // oculta sola cuando la app ya quedó instalada y activada.
-// Marca de dónde viene la descarga (para el contador del panel de administración)
-const conOrigen = (url) => (url ? `${url}${url.includes('?') ? '&' : '?'}r=web` : url);
+// Marca de dónde viene la descarga (para el contador por canal del panel de administración):
+// usa el origen real capturado al llegar al sitio (?r=tiktok, ?r=facebook...), no un valor fijo.
+const conOrigen = (url) => (url ? `${url}${url.includes('?') ? '&' : '?'}r=${encodeURIComponent(obtenerOrigen())}` : url);
 
 export default function InstalarApp({ compacto = false }) {
   const [info, setInfo] = useState(null);
@@ -60,6 +62,22 @@ export default function InstalarApp({ compacto = false }) {
   const [abierta, setAbierta] = useState(null);
   const esWindows = /Windows/i.test(navigator.userAgent);
   const esMac = /Macintosh|Mac OS X/i.test(navigator.userAgent) && !/iPhone|iPad/i.test(navigator.userAgent);
+  const esCelular = /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent);
+
+  const [emailCelular, setEmailCelular] = useState('');
+  const [estadoCelular, setEstadoCelular] = useState('idle'); // idle | enviando | enviado | error
+
+  const enviarEnlaceAlEmail = async (e) => {
+    e.preventDefault();
+    setEstadoCelular('enviando');
+    try {
+      const r = await fetch(`${LICENSE_API}/api/desktop/enviar-enlace`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: emailCelular, origen: obtenerOrigen() }),
+      });
+      setEstadoCelular(r.ok ? 'enviado' : 'error');
+    } catch { setEstadoCelular('error'); }
+  };
 
   useEffect(() => {
     fetch(`${LICENSE_API}/api/desktop/latest`).then((r) => r.json()).then(setInfo).catch(() => setInfo({ disponible: false }));
@@ -94,6 +112,25 @@ export default function InstalarApp({ compacto = false }) {
   return (
     <section className="rounded-2xl p-5 md:p-6 mb-6"
       style={{ background: 'var(--surface)', border: '1px solid rgba(0,232,123,0.2)', boxShadow: '0 0 40px rgba(0,232,123,0.05)' }}>
+      {esCelular && (
+        <div className="rounded-xl p-4 mb-5" style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.3)' }}>
+          <p className="font-semibold text-white flex items-center gap-2"><Smartphone size={16} style={{ color: '#f59e0b' }} />Estás en tu celular</p>
+          <p className="text-sm mt-1.5" style={{ color: 'var(--text2)' }}>Akira Cloud se instala en una computadora con Windows, no en el celular. Te mandamos el enlace a tu email para que lo abras ahí.</p>
+          {estadoCelular === 'enviado' ? (
+            <p className="text-sm mt-3 flex items-center gap-1.5" style={{ color: '#00e87b' }}><CheckCircle2 size={15} /> Listo, te llegó un email con el enlace.</p>
+          ) : (
+            <form onSubmit={enviarEnlaceAlEmail} className="flex flex-col sm:flex-row gap-2 mt-3">
+              <input type="email" required value={emailCelular} onChange={(e) => setEmailCelular(e.target.value)}
+                placeholder="tu@email.com" className="input-base flex-1" />
+              <button type="submit" disabled={estadoCelular === 'enviando'} className="btn-primary px-4 py-2.5 rounded-lg text-sm font-semibold whitespace-nowrap">
+                {estadoCelular === 'enviando' ? 'Enviando...' : 'Mandame el enlace'}
+              </button>
+            </form>
+          )}
+          {estadoCelular === 'error' && <p className="text-sm mt-2" style={{ color: '#f43f5e' }}>No pudimos enviarlo. Probá de nuevo en un momento.</p>}
+        </div>
+      )}
+
       <h2 className="text-xl font-bold text-white">Dejá tu bot funcionando en 3 minutos</h2>
       <p className="text-sm mt-1 mb-5" style={{ color: 'var(--text2)' }}>
         Tu bot corre en tu computadora. Seguí estos 3 pasos y listo — no necesitás saber nada técnico.
