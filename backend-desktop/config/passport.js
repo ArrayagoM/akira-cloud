@@ -50,7 +50,10 @@ module.exports = (passport) => {
         const user = await User.findOne({ email: email.toLowerCase() }).select('+password');
         if (!user) return done(null, false, { message: 'Credenciales incorrectas' });
         if (user.status === 'bloqueado') return done(null, false, { message: 'Cuenta bloqueada' });
-        if (!user.password) return done(null, false, { message: 'Esta cuenta usa OAuth. Iniciá sesión con Google o Facebook.' });
+        if (!user.password) {
+          const proveedor = user.facebookId && !user.googleId ? 'Facebook' : 'Google';
+          return done(null, false, { message: `Esta cuenta se creó con ${proveedor}. No tiene contraseña: tocá el botón "Continuar con ${proveedor}" para entrar.` });
+        }
 
         const ok = await bcrypt.compare(password, user.password);
         if (!ok) return done(null, false, { message: 'Credenciales incorrectas' });
