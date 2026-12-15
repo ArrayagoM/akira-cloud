@@ -73,8 +73,6 @@ const turnosRoutes = require('./routes/turnos.routes');
 const supportRoutes = require('./routes/support.routes');
 const suggestionsRoutes = require('./routes/suggestions.routes');
 const demoRoutes = require('./routes/demo.routes');
-const shopifyRoutes = require('./routes/shopify.routes');
-require('./services/shopify.flow.service').configurarBotManager(botManager);
 
 // ── Passport config ─────────────────────────────────────────
 require('./config/passport')(passport);
@@ -243,7 +241,6 @@ app.use('/api/turnos', turnosRoutes);
 app.use('/api/support', supportRoutes);
 app.use('/api/suggestions', suggestionsRoutes);
 app.use('/api/demo', demoRoutes);
-app.use('/api/shopify', shopifyRoutes); // Shopify Flow (Mimate) — auth por secreto compartido
 
 // Health check
 app.get('/api/health', (_req, res) => {
