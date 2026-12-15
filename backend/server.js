@@ -73,6 +73,8 @@ const turnosRoutes = require('./routes/turnos.routes');
 const supportRoutes = require('./routes/support.routes');
 const suggestionsRoutes = require('./routes/suggestions.routes');
 const demoRoutes = require('./routes/demo.routes');
+const shopifyRoutes = require('./routes/shopify.routes');
+require('./services/shopify.flow.service').configurarBotManager(botManager);
 
 // ── Passport config ─────────────────────────────────────────
 require('./config/passport')(passport);
@@ -158,6 +160,14 @@ io.on('connection', (socket) => {
     }
     // Ya está en la sala, no hacer nada extra
   });
+
+  // Escaneo de código de barras desde el celular durante una venta (CAM-028): se reenvía a las
+  // demás pestañas/dispositivos de la misma cuenta (la PC con "Vender" abierto lo recibe y agrega el producto).
+  socket.on('venta:codigo', (payload) => {
+    const codigo = String(payload?.codigo ?? '').trim().slice(0, 64);
+    if (!codigo) return;
+    socket.to(`user:${socket.userId}`).emit('venta:codigo', { codigo });
+  });
 });
 
 // ── Trust proxy (Render usa proxy reverso) ──────────────────
@@ -233,6 +243,7 @@ app.use('/api/turnos', turnosRoutes);
 app.use('/api/support', supportRoutes);
 app.use('/api/suggestions', suggestionsRoutes);
 app.use('/api/demo', demoRoutes);
+app.use('/api/shopify', shopifyRoutes); // Shopify Flow (Mimate) — auth por secreto compartido
 
 // Health check
 app.get('/api/health', (_req, res) => {

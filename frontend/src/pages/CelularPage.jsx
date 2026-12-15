@@ -1,13 +1,15 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Bot, Activity, BarChart3, Settings, RefreshCw, Bell, LogOut, Share, Plus, Smartphone, Loader2, Eye, EyeOff, Camera, MessageSquare, Calendar, TrendingUp, TrendingDown, HandCoins, Truck, Users, FileText } from 'lucide-react';
+import { Bot, Activity, BarChart3, Settings, RefreshCw, Bell, LogOut, Share, Plus, Smartphone, Loader2, Eye, EyeOff, Camera, ScanLine, MessageSquare, Calendar, TrendingUp, TrendingDown, HandCoins, Truck, Users, FileText } from 'lucide-react';
 import ElegirResumen from '../components/ElegirResumen';
 import HoyNegocio from '../components/celular/HoyNegocio';
 import CargarProducto from '../components/celular/CargarProducto';
+import VenderCelular from '../components/celular/VenderCelular';
 import DialogoConfirmar from '../components/celular/DialogoConfirmar';
 import useSondeo from '../components/celular/useSondeo';
 import { CLAVE_BORRADOR } from '../lib/productoCelular';
 import { useAuth } from '../context/AuthContext';
+import { obtenerOrigen } from '../utils/origen';
 import api from '../services/api';
 import { AVISO_SIN_DATO } from '../lib/resumenVer';
 import { describirBot, hace, pesos as pesosMovil, accionesDisponibles, lineasResumen, vigenciaResumen, avisoResumen, ordenesRecientes, ordenesPendientes, estadoEfectivoOrden, mensajeOrden, leerOrdenGuardada, instantaneaOffline, CLAVE_ULTIMO_ESTADO, VENCE_ORDEN_MS, AVISO_ORDEN_LENTA_MS } from '../lib/estadoMovil';
@@ -44,6 +46,30 @@ function Ingreso() {
           <h1 className="text-2xl font-bold">Akira <span style={{ color: '#00e87b' }}>Cloud</span></h1>
           <p className="text-sm mt-1 text-center" style={{ color: 'var(--text2, #9aa8b8)' }}>Mirá desde el celular cómo está tu bot.</p>
         </div>
+
+        {/* Si la cuenta se creó con Google o Facebook no tiene contraseña: sin esto, no había forma de entrar desde acá. */}
+        <div className="space-y-2.5 mb-4">
+          <a href={`${import.meta.env.VITE_API_URL?.replace('/api', '') || ''}/api/auth/google?r=${encodeURIComponent(obtenerOrigen())}`}
+            className="flex items-center justify-center gap-3 w-full rounded-lg text-sm font-medium" style={{ minHeight: 44, background: 'var(--surface3, #1a2638)', border: '1px solid var(--border, #1e2a3a)', color: 'var(--text2, #9aa8b8)' }}>
+            <svg width="16" height="16" viewBox="0 0 48 48">
+              <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+              <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+              <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+              <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.18 1.48-4.97 2.31-8.16 2.31-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+            </svg>
+            Continuar con Google
+          </a>
+          <a href="/api/auth/facebook" className="flex items-center justify-center gap-3 w-full rounded-lg text-sm font-medium" style={{ minHeight: 44, background: 'var(--surface3, #1a2638)', border: '1px solid var(--border, #1e2a3a)', color: 'var(--text2, #9aa8b8)' }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="#1877F2"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
+            Continuar con Facebook
+          </a>
+        </div>
+        <div className="flex items-center gap-3 mb-4">
+          <div className="flex-1 h-px" style={{ background: 'var(--border, #1e2a3a)' }} />
+          <span className="text-xs" style={{ color: 'var(--muted, #64748b)' }}>o con email</span>
+          <div className="flex-1 h-px" style={{ background: 'var(--border, #1e2a3a)' }} />
+        </div>
+
         <form onSubmit={entrar} className="card space-y-4">
           <div>
             <label className="block text-xs uppercase tracking-wide mb-1.5" style={{ color: 'var(--text2, #9aa8b8)' }}>Email</label>
@@ -386,7 +412,7 @@ export default function CelularPage() {
   if (loading) return <Marco><div className="flex justify-center pt-24"><Loader2 className="animate-spin" style={{ color: '#00e87b' }} /></div></Marco>;
   if (!user) return <Ingreso />;
 
-  const TABS = [{ id: 'resumen', texto: 'Hoy', Icono: BarChart3 }, { id: 'estado', texto: 'Estado', Icono: Activity },{ id: 'productos', texto: 'Productos', Icono: Camera }, { id: 'ajustes', texto: 'Ajustes', Icono: Settings }];
+  const TABS = [{ id: 'resumen', texto: 'Hoy', Icono: BarChart3 }, { id: 'estado', texto: 'Estado', Icono: Activity }, { id: 'vender', texto: 'Vender', Icono: ScanLine }, { id: 'productos', texto: 'Productos', Icono: Camera }, { id: 'ajustes', texto: 'Ajustes', Icono: Settings }];
   return (
     <Marco>
       <header className="sticky top-0 z-10 flex items-center justify-between px-5 py-3" style={{ background: 'rgba(7,11,16,0.92)', backdropFilter: 'blur(8px)', borderBottom: '1px solid var(--border, #1e2a3a)', paddingTop: 'max(12px, env(safe-area-inset-top))' }}>
@@ -396,6 +422,7 @@ export default function CelularPage() {
       <main className="max-w-lg mx-auto px-5 pt-5 pb-28">
         {pestaña === 'estado' && <PestañaEstado estado={estado} cargando={cargando} error={error} recargar={refrescar} usuario={user} alOrden={alOrden} />}
         {pestaña === 'resumen' && <PestañaResumen estado={estado} recargar={refrescar} cargando={cargando} error={error} />}
+        {pestaña === 'vender' && <VenderCelular usuario={user} />}
         {pestaña === 'productos' && <CargarProducto estado={estado} />}
         {pestaña === 'ajustes' && <PestañaAjustes usuario={user} alSalir={salir} />}
       </main>

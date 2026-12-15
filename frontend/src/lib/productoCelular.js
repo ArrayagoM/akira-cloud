@@ -82,13 +82,22 @@ export async function reducirFoto(archivo, { lado = 1024, calidad = 0.72, maxByt
 
 // Abre la cámara trasera en `video` y avisa con el primer código que lee. Devuelve una función para apagar la cámara.
 // alError(mensaje, motivo) se llama si no se pudo abrir (ver clasificarErrorCamara). alListo({ linterna, alternarLinterna }) se llama cuando la cámara ya está andando.
-export async function iniciarEscaner(video, alLeer, alError, alListo) {
+// continuo=true: no apaga la cámara al leer (sigue escaneando), para no leer el mismo código dos veces seguidas si queda quieto frente a la cámara.
+export async function iniciarEscaner(video, alLeer, alError, alListo, { continuo = false } = {}) {
   let parado = false; let stream = null; let controles = null;
+  let ultimoCodigo = ''; let ultimoEn = 0;
   const detener = () => {
     parado = true;
     try { if (controles) controles.stop(); } catch { /* ya estaba apagado */ }
     try { if (stream) stream.getTracks().forEach((t) => t.stop()); } catch { /* idem */ }
     try { video.srcObject = null; } catch { /* idem */ }
+  };
+  const leido = (codigo) => {
+    if (!continuo) { detener(); alLeer(codigo); return; }
+    const ahora = Date.now();
+    if (codigo === ultimoCodigo && ahora - ultimoEn < 1500) return; // mismo código sostenido en cámara: no lo cuenta dos veces
+    ultimoCodigo = codigo; ultimoEn = ahora;
+    alLeer(codigo);
   };
   // Con la cámara andando: ¿tiene linterna? (la pista de video está en el <video> sea cual sea el lector que la abrió)
   const avisarListo = () => {
@@ -108,7 +117,7 @@ export async function iniciarEscaner(video, alLeer, alError, alListo) {
         video.srcObject = stream; await video.play();
         const ciclo = async () => {
           if (parado) return;
-          try { const r = await detector.detect(video); if (r && r[0] && r[0].rawValue) { detener(); alLeer(r[0].rawValue); return; } } catch { /* sigue intentando */ }
+          try { const r = await detector.detect(video); if (r && r[0] && r[0].rawValue) { leido(r[0].rawValue); if (!continuo) return; } } catch { /* sigue intentando */ }
           setTimeout(ciclo, 200);
         };
         ciclo();
@@ -119,7 +128,7 @@ export async function iniciarEscaner(video, alLeer, alError, alListo) {
     let zxing;
     try { zxing = await import('@zxing/browser'); } catch (err) { throw Object.assign(new Error('No se pudo descargar el lector'), { name: 'LectorNoDescargado', causa: err }); }
     const lector = new zxing.BrowserMultiFormatReader();
-    controles = await lector.decodeFromConstraints(restricciones, video, (resultado) => { if (resultado && !parado) { detener(); alLeer(resultado.getText()); } });
+    controles = await lector.decodeFromConstraints(restricciones, video, (resultado) => { if (resultado && !parado) leido(resultado.getText()); });
     avisarListo();
     return detener;
   } catch (e) { detener(); if (alError) alError(mensajeDeCamara(e), clasificarErrorCamara(e)); return detener; }

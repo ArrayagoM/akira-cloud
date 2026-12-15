@@ -3,12 +3,15 @@ import { X, Loader2, Minus, Plus, Search, ShoppingBag, Undo2 } from 'lucide-reac
 import toast from 'react-hot-toast';
 import api from '../services/api';
 import { pesos } from '../utils/archivos';
+import { useAuth } from '../context/AuthContext';
+import { useVentaEscaneo } from '../hooks/useVentaEscaneo';
 
 // Venta rápida del mostrador: tocás los productos, elegís cómo te pagaron y cobrás. Descuenta el stock y suma a la Caja.
 const METODOS = [['efectivo', 'Efectivo'], ['transferencia', 'Transferencia'], ['mercadopago', 'MercadoPago'], ['tarjeta', 'Tarjeta']];
 const clave = () => `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 export default function VentaRapida({ onClose, onVendido, sucursalId = '' }) {
+  const { user } = useAuth();
   const [datos, setDatos] = useState(null);
   const [carrito, setCarrito] = useState({});          // nombre → cantidad
   const [libres, setLibres] = useState([]);            // [{ nombre, precio, cantidad }]
@@ -45,6 +48,18 @@ export default function VentaRapida({ onClose, onVendido, sucursalId = '' }) {
     if (p) { e.preventDefault(); if (p.stock === 0) toast.error(`${p.nombre}: sin stock`); cambiar(p.nombre, 1); setBuscar(''); toast.success(p.nombre, { duration: 1200 }); }
     else if (productos.length === 0) toast.error('No encontré ese código en tu catálogo');
   };
+
+  // Código escaneado desde el celular (CAM-028): mismo criterio que alLeer, pero siempre avisa si no lo encuentra (acá no hay buscador en pantalla que ya lo esté filtrando).
+  const alCodigoDelCelular = (codigo) => {
+    const k = String(codigo || '').trim().toLowerCase(); if (!k) return;
+    const p = (datos?.productos || []).find((z) => z.codigo && z.codigo.toLowerCase() === k);
+    if (!p) { toast.error('No encontré ese código en tu catálogo'); return; }
+    if (p.stock === 0) toast.error(`${p.nombre}: sin stock`);
+    cambiar(p.nombre, 1);
+    toast.success(`📱 ${p.nombre}`, { duration: 1200 });
+  };
+  useVentaEscaneo(user?._id || user?.id, alCodigoDelCelular);
+
   const agregarLibre = () => {
     const precio = Number(String(libre.precio).replace(',', '.'));
     if (!libre.nombre.trim() || !(precio > 0)) { toast.error('Poné el nombre y el precio'); return; }
@@ -80,7 +95,7 @@ export default function VentaRapida({ onClose, onVendido, sucursalId = '' }) {
         <div className="flex items-start justify-between mb-3">
           <div>
             <h3 className="text-lg font-semibold text-white flex items-center gap-2"><ShoppingBag size={18} className="text-[var(--accent)]" /> Venta rápida</h3>
-            <p className="text-xs text-gray-500">Tocá los productos, elegí cómo pagó y cobrá. Descuenta el stock y suma a la Caja.</p>
+            <p className="text-xs text-gray-500">Tocá los productos, escaneá el código o escaneá con el celular (pestaña "Vender" de la app). Elegí cómo pagó y cobrá.</p>
           </div>
           <button onClick={onClose} className="text-gray-500 hover:text-white" aria-label="Cerrar"><X size={18} /></button>
         </div>
