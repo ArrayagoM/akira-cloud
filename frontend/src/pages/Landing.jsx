@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useState, useEffect, useRef } from 'react';
 import { LAUNCH_DATE } from './PreLanzamiento';
-import { ProgramaPorDentro, NovedadesIA } from '../components/landing/SeccionesNuevas';
+import { ProgramaPorDentro, AppCelularSection, NovedadesIA } from '../components/landing/SeccionesNuevas';
 import {
   Bot,
   Calendar,
@@ -656,7 +656,7 @@ function Hero() {
             className="text-4xl md:text-5xl lg:text-6xl font-bold leading-[1.05] tracking-tight text-white animate-fade-up"
             style={{ animationDelay: '80ms' }}
           >
-            Tu bot de WhatsApp{' '}
+            Tu asistente comercial con IA{' '}
             <span
               style={{
                 background: 'linear-gradient(120deg, #00e87b 0%, #20ffaa 50%, #7df3b6 100%)',
@@ -665,7 +665,7 @@ function Hero() {
                 backgroundClip: 'text',
               }}
             >
-              atiende, agenda y cobra solo.
+              atiende, agenda, cobra y lleva tu negocio.
             </span>
           </h1>
 
@@ -673,8 +673,8 @@ function Hero() {
             className="mt-5 text-lg md:text-xl leading-relaxed max-w-xl mx-auto lg:mx-0 animate-fade-up"
             style={{ color: 'var(--text2)', animationDelay: '160ms' }}
           >
-            Akira responde como una persona, agenda en tu Google Calendar, te cobra por MercadoPago
-            y te recuerda los clientes que están por irse.{' '}
+            Atiende por WhatsApp como una persona, agenda en tu Google Calendar, cobra por
+            MercadoPago y además te lleva la caja, el stock y los clientes.{' '}
             <strong className="text-white">Listo en 5 minutos.</strong>
           </p>
 
@@ -1682,7 +1682,7 @@ function Footer() {
               </span>
             </Link>
             <p className="text-xs leading-relaxed mb-3" style={{ color: 'var(--muted)' }}>
-              Tu bot de WhatsApp con IA. Atiende, agenda y cobra solo. Hecho en Argentina.
+              Tu asistente comercial con IA. Atiende por WhatsApp, agenda, cobra y lleva tu negocio. Hecho en Argentina.
             </p>
             <a
               href={MS_STORE_URL}
@@ -1822,12 +1822,13 @@ function GestionSection() {
         <div className="text-center max-w-2xl mx-auto mb-14">
           <Eyebrow color="#a5b4fc">Gestión del negocio</Eyebrow>
           <h2 className="mt-4 text-3xl md:text-4xl font-bold text-white tracking-tight">
-            No es solo un bot: es <span className="text-[var(--accent)]">todo tu negocio</span> en un
-            programa
+            De bot de WhatsApp a <span className="text-[var(--accent)]">asistente comercial y contable</span>
           </h2>
           <p className="mt-3 text-base" style={{ color: 'var(--text2)' }}>
-            Catálogo, ventas, caja, clientes y reportes conectados entre sí. Importás desde Excel o
-            PDF y exportás a Excel o PDF cuando quieras.
+            Akira empezó como un bot que respondía mensajes. Con el tiempo se volvió un agente de IA
+            que además agenda y cobra solo, y hoy es un asistente de gestión completo: catálogo, ventas,
+            caja, clientes, deudores, proveedores y reportes, todo conectado entre sí. Importás desde
+            Excel o PDF y exportás a Excel o PDF cuando quieras.
           </p>
         </div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -2135,6 +2136,7 @@ export default function Landing() {
         <CrmSection />
         <GestionSection />
         <ProgramaPorDentro />
+        <AppCelularSection />
         <NovedadesIA />
         <Features />
         <DatosLocalesSection />
